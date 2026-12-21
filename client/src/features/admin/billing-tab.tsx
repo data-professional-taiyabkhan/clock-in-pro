@@ -35,7 +35,9 @@ export function BillingTab() {
       : s.reason === "trial_no_card"
         ? { tone: "warning", icon: AlertTriangle, title: `Free month: ${s.trialDaysRemaining} day${s.trialDaysRemaining === 1 ? "" : "s"} left`, body: `No card on file yet. Add one before ${fmtDate(s.trialEndsAt)} so nothing interrupts your team. You won't be charged until then.` }
         : s.reason === "trial_with_card"
-          ? { tone: "success", icon: CheckCircle2, title: `Free month until ${fmtDate(s.trialEndsAt)}`, body: `Card on file. Your first charge on ${fmtDate(s.trialEndsAt)} will be for ${s.activeEmployees} active employee${s.activeEmployees === 1 ? "" : "s"} on the ${planLabel.toLowerCase()} plan: ${chargeLabel}.` }
+          ? s.cancelAtPeriodEnd
+            ? { tone: "warning", icon: AlertTriangle, title: `Free month until ${fmtDate(s.trialEndsAt)} · cancelled`, body: `Your subscription ends with your free month, so you won't be charged. Your team keeps access until ${fmtDate(s.trialEndsAt)}. Reactivate from the billing portal if that was a mistake.` }
+            : { tone: "success", icon: CheckCircle2, title: `Free month until ${fmtDate(s.trialEndsAt)}`, body: `Card on file. Your first charge on ${fmtDate(s.trialEndsAt)} will be for ${s.activeEmployees} active employee${s.activeEmployees === 1 ? "" : "s"} on the ${planLabel.toLowerCase()} plan: ${chargeLabel}.` }
           : s.reason === "subscription_active"
             ? { tone: "success", icon: CheckCircle2, title: `${planLabel} plan · active`, body: s.cancelAtPeriodEnd ? `Cancels on ${fmtDate(s.currentPeriodEnd)}. Reactivate from the billing portal if that was a mistake.` : `Next invoice on ${fmtDate(s.currentPeriodEnd)} for ${s.activeEmployees} active employee${s.activeEmployees === 1 ? "" : "s"}: ${chargeLabel}.` }
             : { tone: "destructive", icon: AlertTriangle, title: "No active subscription", body: "Your free month has ended. Choose a plan below to restore access for your team." };
@@ -106,7 +108,7 @@ export function BillingTab() {
         </CardHeader>
         <CardContent className="grid gap-3 text-sm text-muted-foreground sm:grid-cols-2">
           <p>You are billed per <b className="text-foreground">active employee</b>. Deactivate or remove someone and they stop being billed the same day; new employees are prorated.</p>
-          <p>Admin accounts never count. The seat count syncs to Stripe automatically whenever your team changes, and once a day as a safety net.</p>
+          <p>Admin accounts never count. The seat count syncs to Stripe automatically whenever your team changes, and every few hours as a safety net.</p>
           <p>Invoices, receipts, card changes, plan switches and cancellation are all in the Stripe billing portal.</p>
           <p>Prices exclude VAT where applicable. Cancel anytime; access continues to the end of the paid period.</p>
         </CardContent>

@@ -96,6 +96,12 @@ export async function createCheckoutSession(opts: { org: Organization; admin: Us
           }
         : {}),
     },
+    // Checkout can only show quantity 1, so spell out how seats are really billed
+    custom_text: {
+      submit: {
+        message: `You pay £${PRICE_PER_SEAT[opts.plan].toFixed(2)} per active employee per month${opts.plan === "annual" ? ", billed yearly" : ""}, starting after your free month. Admin seats are free, and the number of seats updates automatically as you add or remove staff.`,
+      },
+    },
     success_url: `${opts.baseUrl}/?billing=success`,
     cancel_url: `${opts.baseUrl}/?billing=cancelled`,
     metadata: { organisationId: String(opts.org.id) },
@@ -136,7 +142,8 @@ export function extractSubFields(sub: any) {
   return {
     periodEnd: safeDate(sub.current_period_end ?? firstItem.current_period_end),
     trialEnd: safeDate(sub.trial_end),
-    cancelAtPeriodEnd: !!sub.cancel_at_period_end,
+    // The Stripe billing portal schedules cancellations with cancel_at (cancel_at_period_end stays false)
+    cancelAtPeriodEnd: !!sub.cancel_at_period_end || (!!sub.cancel_at && sub.status !== "canceled"),
     priceId: (firstItem.price?.id || firstItem.plan?.id || "") as string,
     quantity: Number(firstItem.quantity ?? sub.quantity ?? 0),
     status: String(sub.status),
@@ -239,7 +246,10 @@ export async function computeBillingStatus(orgId: number): Promise<BillingStatus
   if (!org) return base;
 
   let sub = (await storage.getSubscription(orgId)) ?? null;
-  if (!sub || !ENTITLED_STATUSES.includes(sub.status)) {
+  // Re-read from Stripe when the local copy is missing, not entitled, or over an hour old,
+  // so a cancellation or failed payment shows up even if a webhook was missed.
+  const stale = !!sub?.updatedAt && Date.now() - new Date(sub.updatedAt).getTime() > 60 * 60 * 1000;
+  if (!sub || !ENTITLED_STATUSES.includes(sub.status) || stale) {
     try {
       const synced = await syncSubscriptionFromStripe(orgId);
       if (synced) sub = synced;

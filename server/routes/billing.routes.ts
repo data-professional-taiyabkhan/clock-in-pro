@@ -111,7 +111,8 @@ export function registerBillingRoutes(app: Express) {
     try {
       const orgId = req.user!.organizationId;
       if (!orgId) return res.status(400).json({ message: "No organisation" });
-      const url = await createPortalSession(orgId, `${baseUrlFor(req)}/`);
+      // ?billing=portal makes the app re-read the subscription when they come back (cancel, plan switch, new card)
+      const url = await createPortalSession(orgId, `${baseUrlFor(req)}/?billing=portal`);
       if (!url) return res.status(404).json({ message: "No billing account yet. Add a card first." });
       res.json({ url });
     } catch (error) {

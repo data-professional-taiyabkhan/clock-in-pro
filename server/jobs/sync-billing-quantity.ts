@@ -4,7 +4,7 @@
  * Runs daily and on demand whenever employees are added, removed or deactivated.
  */
 import { storage } from "../storage";
-import { ENTITLED_STATUSES, getStripe } from "../lib/billing";
+import { ENTITLED_STATUSES, getStripe, syncSubscriptionFromStripe } from "../lib/billing";
 
 export async function syncBillingQuantity(organisationId: number): Promise<void> {
   try {
@@ -36,12 +36,20 @@ export function startBillingSyncJob(): void {
   const run = async () => {
     try {
       const orgs = await storage.getAllOrganizations();
-      for (const org of orgs) await syncBillingQuantity(org.id);
+      for (const org of orgs) {
+        // Refresh the subscription status first (safety net if a Stripe webhook was missed)
+        try {
+          await syncSubscriptionFromStripe(org.id, true);
+        } catch (error) {
+          console.error(`[billing] Status refresh failed for org ${org.id}:`, error);
+        }
+        await syncBillingQuantity(org.id);
+      }
     } catch (error) {
       console.error("[billing] Seat sync job error:", error);
     }
   };
   setTimeout(run, 30_000);
-  setInterval(run, 24 * 60 * 60 * 1000);
-  console.log("Billing seat sync job scheduled (every 24h)");
+  setInterval(run, 6 * 60 * 60 * 1000);
+  console.log("Billing sync job scheduled (every 6h)");
 }

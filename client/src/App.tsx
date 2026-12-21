@@ -36,6 +36,12 @@ function useBillingRedirect() {
     } else if (billing === "cancelled") {
       toast({ title: "Card not added", description: "You can add a card any time from Billing in your dashboard.", variant: "destructive" });
       window.history.replaceState({}, "", "/");
+    } else if (billing === "portal") {
+      // Back from the Stripe billing portal: pick up any cancellation, plan switch or new card straight away
+      window.history.replaceState({}, "", "/");
+      fetch("/api/billing/sync", { method: "POST", credentials: "include" })
+        .catch(() => undefined)
+        .finally(() => queryClient.invalidateQueries({ queryKey: ["/api/billing/status"] }));
     }
   }, [toast]);
 }
