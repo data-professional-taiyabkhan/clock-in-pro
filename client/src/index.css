@@ -150,12 +150,69 @@
       radial-gradient(60% 50% at 20% 0%, hsl(var(--brand-from) / 0.18) 0%, transparent 60%),
       radial-gradient(50% 40% at 85% 10%, hsl(var(--brand-to) / 0.14) 0%, transparent 60%);
   }
+  .font-brand {
+    font-family: "Big Shoulders Display", "Inter", ui-sans-serif, system-ui, sans-serif;
+    font-feature-settings: normal;
+  }
+  .font-reading {
+    font-family: "Instrument Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+    font-feature-settings: normal;
+  }
   .animate-fade-in {
     animation: fadeIn 0.3s ease-out both;
   }
   .animate-fade-up {
     animation: fadeInUp 0.6s ease-out both;
   }
+}
+
+/* Marketing pages: the light theme is the morning shift, the dark theme the night shift. */
+.lp {
+  --background: 223 47% 97%;
+  --foreground: 242 44% 17%;
+  --card: 0 0% 100%;
+  --card-foreground: 242 44% 17%;
+  --muted: 225 41% 94%;
+  --muted-foreground: 232 15% 38%;
+  --border: 229 32% 88%;
+  --lp-ink: 243 55% 32%;
+  --lp-fence: 160 84% 30%;
+  --lp-late: 32 95% 38%;
+  --lp-paper: 42 45% 90%;
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+.dark .lp {
+  --background: 231 55% 12%;
+  --foreground: 234 100% 96%;
+  --card: 231 49% 16%;
+  --card-foreground: 234 100% 96%;
+  --muted: 231 47% 18%;
+  --muted-foreground: 232 24% 74%;
+  --border: 231 42% 26%;
+  --lp-ink: 244 100% 85%;
+  --lp-fence: 153 66% 55%;
+  --lp-late: 38 92% 58%;
+  --lp-paper: 42 40% 88%;
+}
+/* Sky behind the 3D street: dawn by day, a starry sky by night */
+.lp-sky {
+  background:
+    radial-gradient(120% 70% at 70% 0%, hsl(222 100% 90% / 0.9) 0%, transparent 60%),
+    linear-gradient(180deg, hsl(224 70% 92%) 0%, hsl(223 47% 97%) 78%);
+}
+.dark .lp-sky {
+  background:
+    radial-gradient(1.2px 1.2px at 12% 18%, hsl(0 0% 100% / 0.8) 50%, transparent 51%),
+    radial-gradient(1px 1px at 28% 42%, hsl(0 0% 100% / 0.6) 50%, transparent 51%),
+    radial-gradient(1.4px 1.4px at 46% 12%, hsl(0 0% 100% / 0.75) 50%, transparent 51%),
+    radial-gradient(1px 1px at 63% 30%, hsl(0 0% 100% / 0.55) 50%, transparent 51%),
+    radial-gradient(1.3px 1.3px at 81% 9%, hsl(0 0% 100% / 0.8) 50%, transparent 51%),
+    radial-gradient(1px 1px at 92% 36%, hsl(0 0% 100% / 0.5) 50%, transparent 51%),
+    radial-gradient(1.1px 1.1px at 7% 58%, hsl(0 0% 100% / 0.45) 50%, transparent 51%),
+    radial-gradient(1px 1px at 37% 24%, hsl(0 0% 100% / 0.5) 50%, transparent 51%),
+    radial-gradient(90% 60% at 72% 8%, hsl(236 60% 30% / 0.9) 0%, transparent 65%),
+    linear-gradient(180deg, hsl(233 62% 8%) 0%, hsl(231 55% 12%) 80%);
 }
 
 @keyframes fadeIn {

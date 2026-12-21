@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowRight, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { Logo, LogoMark } from "@/components/brand/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -36,10 +36,8 @@ export function MarketingNav() {
           <Button variant="ghost" asChild>
             <Link href="/login">Sign in</Link>
           </Button>
-          <Button asChild className="brand-gradient text-white shadow-glow hover:opacity-95">
-            <Link href="/signup">
-              Start free month <ArrowRight className="h-4 w-4" />
-            </Link>
+          <Button asChild className="bg-foreground text-background hover:bg-foreground/90">
+            <Link href="/signup">Start free month</Link>
           </Button>
         </div>
         <div className="flex items-center gap-1 md:hidden">
@@ -60,9 +58,9 @@ export function MarketingNav() {
             <Link href="/login" onClick={() => setOpen(false)} className="rounded-lg px-3 py-2 text-sm font-medium hover:bg-accent">
               Sign in
             </Link>
-            <Button asChild className="mt-2 brand-gradient text-white">
+            <Button asChild className="mt-2 bg-foreground text-background hover:bg-foreground/90">
               <Link href="/signup" onClick={() => setOpen(false)}>
-                Start free month <ArrowRight className="h-4 w-4" />
+                Start free month
               </Link>
             </Button>
           </div>
@@ -80,7 +78,7 @@ export function MarketingFooter() {
           <div className="md:col-span-2">
             <div className="flex items-center gap-2.5">
               <LogoMark size="sm" />
-              <span className="font-semibold">Clock-In Pro</span>
+              <span className="font-brand text-xl font-extrabold">Clock-In Pro</span>
             </div>
             <p className="mt-3 max-w-sm text-sm text-muted-foreground">
               Face-verified, geofenced clock-in with rotas and lateness tracking for teams with hourly staff.
@@ -107,7 +105,7 @@ export function MarketingFooter() {
         </div>
         <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-border/60 pt-6 text-xs text-muted-foreground sm:flex-row">
           <p>© {new Date().getFullYear()} Clock-In Pro. Built in the UK by AutoStrata.</p>
-          <p>Face data never leaves your organisation.</p>
+          <p>Face checks never go through a third-party face service.</p>
         </div>
       </div>
     </footer>
@@ -116,7 +114,7 @@ export function MarketingFooter() {
 
 export function MarketingLayout({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="lp font-reading min-h-screen bg-background text-foreground">
       <MarketingNav />
       <main className={className}>{children}</main>
       <MarketingFooter />

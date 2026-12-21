@@ -1,308 +1,386 @@
+import { lazy, Suspense } from "react";
 import { Link } from "wouter";
-import {
-  ArrowRight,
-  BadgeCheck,
-  CalendarClock,
-  Check,
-  Clock,
-  Fingerprint,
-  KeyRound,
-  Link2,
-  MapPin,
-  ScanFace,
-  ShieldCheck,
-  Timer,
-  Users,
-} from "lucide-react";
+import { FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MarketingLayout } from "@/components/layout/marketing-layout";
+import { BrandMark } from "@/components/brand/logo";
+import { Avatar, LOOKS, type AvatarLook } from "@/components/landing/avatar";
 import { cn } from "@/lib/utils";
 
-const features = [
+// three.js only loads on this page, after the headline has painted
+const TownScene = lazy(() => import("@/components/landing/town-scene"));
+
+type Tone = "ok" | "refused" | "late" | "missing" | "neutral";
+
+const MORNING: { time: string; look: AvatarLook; who: string; status: string; tone: Tone; text: string }[] = [
   {
-    icon: ScanFace,
-    title: "Face-verified clock-in",
-    body: "Staff clock in by looking at their phone. Matching runs on-device and on your server, so no photos are sent to third-party face APIs.",
+    time: "07:55",
+    look: LOOKS.amara,
+    who: "Amara",
+    status: "On time",
+    tone: "ok",
+    text: "Clocks in by looking at her phone. Her face matches and she's inside the café's boundary, so it counts.",
   },
   {
-    icon: MapPin,
-    title: "Geofenced locations",
-    body: "Set a radius around each site. Clock-ins outside it are refused, so nobody signs in from the bus.",
+    time: "08:00",
+    look: LOOKS.ben,
+    who: "Ben",
+    status: "Not on site",
+    tone: "refused",
+    text: "Tries from the bus stop down the road. He's outside the boundary, so his phone tells him he isn't at work yet.",
   },
   {
-    icon: CalendarClock,
-    title: "Rotas and weekly contracts",
-    body: "Set a contract once, for example 08:00 to 12:00 every day except Friday and Sunday, and it applies every week. Add one-off shifts when you need them.",
+    time: "08:07",
+    look: LOOKS.ben,
+    who: "Ben",
+    status: "7 minutes late",
+    tone: "late",
+    text: "Clocks in at the counter. Your dashboard marks him late, because he's past the 5-minute grace period you chose.",
   },
   {
-    icon: Timer,
-    title: "Lateness, your rules",
-    body: "You decide what counts as late, two minutes or fifteen. Late arrivals and no-shows are flagged on the dashboard the moment they happen.",
+    time: "09:05",
+    look: LOOKS.sofia,
+    who: "Sofia",
+    status: "No-show",
+    tone: "missing",
+    text: "Hasn't clocked in for her 09:00 shift. She's listed as a no-show, so you know to give her a call.",
   },
   {
-    icon: KeyRound,
-    title: "PIN fallback and consent",
-    body: "Face verification is opt-in with recorded consent. Anyone can use a secure PIN instead, and delete their face data at any time.",
+    time: "16:02",
+    look: LOOKS.amara,
+    who: "Amara",
+    status: "Clocked out",
+    tone: "neutral",
+    text: "Clocks out with one tap. Her hours for the day are added up for you.",
   },
   {
-    icon: Link2,
-    title: "Your branded employee portal",
-    body: "Every organisation gets its own login link with your logo, colours and wallpaper. Share one link and your team is in.",
+    time: "Friday",
+    look: LOOKS.you,
+    who: "You",
+    status: "Payroll",
+    tone: "neutral",
+    text: "Download the week's hours as a spreadsheet and send it to whoever runs your payroll.",
   },
 ];
 
-const steps = [
-  {
-    title: "Create your organisation",
-    body: "Two minutes. Add a card so nothing interrupts you later. You are charged nothing for 30 days and can cancel before then at no cost.",
-  },
-  {
-    title: "Share your login link",
-    body: "Add staff, assign sites and contracts, and send them your organisation's personal link.",
-  },
-  {
-    title: "Staff clock in from any phone",
-    body: "They register their face once, then clock in and out in seconds. You see who is in, who is late and who has not turned up.",
-  },
-];
+const toneClass: Record<Tone, string> = {
+  ok: "border-[hsl(var(--lp-fence)/0.4)] text-[hsl(var(--lp-fence))]",
+  refused: "border-destructive/40 text-destructive",
+  late: "border-[hsl(var(--lp-late)/0.45)] text-[hsl(var(--lp-late))]",
+  missing: "border-destructive/40 text-destructive",
+  neutral: "border-border text-muted-foreground",
+};
 
-function PreviewCard() {
-  const rows = [
-    { name: "Amara O.", shift: "08:00 – 16:00", status: "On time", at: "07:56", tone: "success" },
-    { name: "Ben K.", shift: "08:00 – 16:00", status: "Late +7m", at: "08:12", tone: "warning" },
-    { name: "Chloe W.", shift: "09:00 – 17:00", status: "On shift", at: "08:58", tone: "success" },
-    { name: "Dev P.", shift: "09:00 – 13:00", status: "No-show", at: "—", tone: "destructive" },
-  ];
+function Hero() {
   return (
-    <div className="surface relative mx-auto w-full max-w-md overflow-hidden p-5 shadow-xl">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Today</p>
-          <p className="font-semibold">Riverside Café</p>
+    <section className="lp-sky relative overflow-hidden border-b border-border/60">
+      <div className="relative z-10 mx-auto max-w-6xl px-4 pt-12 sm:px-6 lg:flex lg:min-h-[660px] lg:items-center lg:pt-0">
+        <div className="max-w-xl pb-4 lg:max-w-[26rem] lg:pb-0">
+          <h1 className="text-balance font-brand text-[clamp(3.5rem,10vw,6.75rem)] font-extrabold leading-[0.86] tracking-[-0.01em]">
+            Know who's really in.
+          </h1>
+          <p className="mt-6 text-lg leading-relaxed text-muted-foreground sm:text-xl">
+            Staff clock in on their own phone with a quick face check, from inside your shop's boundary. Late arrivals show up as they
+            happen, and the hours are ready for payroll.
+          </p>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button size="lg" asChild className="h-12 bg-foreground px-6 text-base text-background hover:bg-foreground/90">
+              <Link href="/signup">Start your free month</Link>
+            </Button>
+            <Button size="lg" variant="outline" asChild className="h-12 bg-background/60 px-6 text-base backdrop-blur">
+              <a href="#a-morning">See a morning with it</a>
+            </Button>
+          </div>
+          <p className="mt-5 text-sm text-muted-foreground">£3.50 per employee a month after the free month. Admin accounts are free.</p>
         </div>
-        <span className="rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">Live</span>
       </div>
-      <div className="mt-4 grid grid-cols-3 gap-2">
-        {[
-          { label: "On shift", value: "12", cls: "text-foreground" },
-          { label: "Late", value: "2", cls: "text-warning" },
-          { label: "No-shows", value: "1", cls: "text-destructive" },
-        ].map((s) => (
-          <div key={s.label} className="rounded-xl bg-muted/60 p-3">
-            <p className="text-[11px] text-muted-foreground">{s.label}</p>
-            <p className={cn("text-xl font-bold tabular-nums", s.cls)}>{s.value}</p>
+      <Suspense fallback={<div className="h-[100vw] max-h-[560px] lg:absolute lg:inset-0 lg:h-auto lg:max-h-none" />}>
+        <TownScene className="h-[100vw] max-h-[560px] w-full lg:absolute lg:inset-0 lg:h-auto lg:max-h-none" />
+      </Suspense>
+    </section>
+  );
+}
+
+function Morning() {
+  return (
+    <section id="a-morning" className="scroll-mt-20 px-4 py-20 sm:px-6 lg:py-28">
+      <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] lg:gap-16">
+        <div className="lg:sticky lg:top-28 lg:self-start">
+          <h2 className="font-brand text-5xl font-extrabold leading-[0.95] sm:text-6xl">One morning at the café</h2>
+          <p className="mt-5 max-w-md text-lg leading-relaxed text-muted-foreground">
+            The opening shift starts at 08:00. This is what Clock-In Pro does along the way, without you chasing anyone.
+          </p>
+        </div>
+        <ol>
+          {MORNING.map((item) => (
+            <li
+              key={`${item.time}-${item.who}`}
+              className="grid grid-cols-[4.75rem_minmax(0,1fr)] gap-4 border-b border-dashed border-border py-6 first:pt-0 last:border-0 sm:grid-cols-[6.5rem_minmax(0,1fr)] sm:gap-6"
+            >
+              <span className="font-brand text-3xl font-extrabold leading-none tabular-nums sm:text-[2.6rem]">{item.time}</span>
+              <div className="flex gap-4">
+                <Avatar look={item.look} size={44} className="shrink-0" />
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-bold">{item.who}</span>
+                    <span className={cn("rounded-full border px-2 py-0.5 text-xs font-semibold", toneClass[item.tone])}>{item.status}</span>
+                  </p>
+                  <p className="mt-1.5 leading-relaxed text-muted-foreground">{item.text}</p>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+const JAW: [number, number][] = [
+  [21.0, 29.7],
+  [22.8, 34.7],
+  [26.4, 38.4],
+  [32, 40.1],
+  [37.6, 38.4],
+  [41.2, 34.7],
+  [43.0, 29.7],
+];
+const FEATURES: [number, number][] = [
+  [25.5, 24.6],
+  [29.2, 24.0],
+  [34.8, 24.0],
+  [38.5, 24.6],
+  [27.6, 28.4],
+  [36.4, 28.4],
+  [32, 29.6],
+  [32, 31.7],
+  [28.6, 33.4],
+  [32, 35.0],
+  [35.4, 33.4],
+];
+
+/** A phone mid clock-in: the face check marks out the face, then confirms the person is on site. */
+function PhoneFaceCheck() {
+  const line = (pts: [number, number][]) => pts.map(([x, y]) => `${x},${y}`).join(" ");
+  return (
+    <div className="relative mx-auto w-[270px] sm:w-[300px]">
+      <div className="rounded-[2.9rem] border-[10px] border-[#19183D] bg-card shadow-[0_40px_80px_-40px_rgba(25,24,61,0.55)] dark:border-[#070A1C]">
+        <div className="overflow-hidden rounded-[2.2rem]">
+          <div className="flex items-center justify-between px-5 pb-2 pt-5 text-sm">
+            <span className="font-bold">Riverside Café</span>
+            <span className="text-muted-foreground">Clock in</span>
           </div>
-        ))}
-      </div>
-      <div className="mt-4 divide-y divide-border/70">
-        {rows.map((r) => (
-          <div key={r.name} className="flex items-center gap-3 py-2.5">
-            <div className="brand-gradient flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white">
-              {r.name.split(" ").map((p) => p[0]).join("")}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{r.name}</p>
-              <p className="text-xs text-muted-foreground">{r.shift}</p>
-            </div>
-            <div className="text-right">
-              <span
-                className={cn(
-                  "rounded-full px-2 py-0.5 text-[11px] font-medium",
-                  r.tone === "success" && "bg-success/10 text-success",
-                  r.tone === "warning" && "bg-warning/15 text-warning",
-                  r.tone === "destructive" && "bg-destructive/10 text-destructive"
-                )}
-              >
-                {r.status}
-              </span>
-              <p className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">{r.at}</p>
-            </div>
+          <div className="relative mx-auto my-3 h-[190px] w-[190px] sm:h-[210px] sm:w-[210px]">
+            <Avatar look={LOOKS.amara} size={210} className="h-full w-full rounded-[2rem]" />
+            <svg viewBox="0 0 64 64" className="absolute inset-0 h-full w-full" aria-hidden="true">
+              <g fill="none" stroke="hsl(var(--lp-fence))" strokeWidth="0.35" strokeLinecap="round" strokeLinejoin="round" opacity="0.9">
+                <polyline points={line(JAW)} />
+                <polyline points={line(FEATURES.slice(0, 2))} />
+                <polyline points={line(FEATURES.slice(2, 4))} />
+                <polyline points={line([FEATURES[4], FEATURES[6], FEATURES[5]])} />
+                <polyline points={line(FEATURES.slice(6, 8))} />
+                <polyline points={line(FEATURES.slice(8, 11))} />
+                <polyline points={line([JAW[0], FEATURES[0], FEATURES[4], FEATURES[8], JAW[2]])} />
+                <polyline points={line([JAW[6], FEATURES[3], FEATURES[5], FEATURES[10], JAW[4]])} />
+                <path d="M17 15v-3.5h3.5M47 15v-3.5h-3.5M17 41v3.5h3.5M47 41v3.5h-3.5" strokeWidth="0.9" />
+              </g>
+              <g fill="hsl(var(--lp-fence))">
+                {[...JAW, ...FEATURES].map(([x, y]) => (
+                  <circle key={`${x}-${y}`} cx={x} cy={y} r={0.55} />
+                ))}
+              </g>
+            </svg>
           </div>
-        ))}
-      </div>
-      <div className="absolute -right-3 -top-3 hidden rotate-6 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs shadow-lg sm:flex">
-        <ScanFace className="h-4 w-4 text-primary" />
-        <span className="font-medium">Face verified</span>
-        <span className="text-muted-foreground">0.4s</span>
+          <ul className="space-y-2 px-5 text-sm">
+            <li className="flex items-center gap-2">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[hsl(var(--lp-fence))] text-[11px] font-bold text-white">✓</span>
+              Face matched
+            </li>
+            <li className="flex items-center gap-2">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[hsl(var(--lp-fence))] text-[11px] font-bold text-white">✓</span>
+              Inside the café's boundary
+            </li>
+          </ul>
+          <div className="m-5 rounded-2xl bg-[hsl(var(--lp-fence))] px-4 py-3 text-center font-semibold text-white">Clocked in at 07:55</div>
+        </div>
       </div>
     </div>
+  );
+}
+
+function FaceCheck() {
+  return (
+    <section id="features" className="scroll-mt-20 bg-muted/50 px-4 py-20 sm:px-6 lg:py-28">
+      <div className="mx-auto grid max-w-6xl items-center gap-14 lg:grid-cols-2">
+        <div className="lg:order-2">
+          <h2 className="font-brand text-5xl font-extrabold leading-[0.95] sm:text-6xl">Their phone is the time clock</h2>
+          <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
+            No fobs, card readers or wall tablets to buy. Each person registers their face once, then clocks in by looking at their own
+            phone. The face check runs in the browser and on Clock-In Pro's servers, never through a third-party face service.
+          </p>
+          <ul className="mt-8 max-w-xl space-y-4">
+            {[
+              "Face checks are opt-in. Staff give consent first and can use a PIN instead.",
+              "Anyone can delete their face data from their own settings, whenever they like.",
+              "Each site has a boundary you set, as tight as the shop floor or as wide as a car park.",
+              "It works in the phone's web browser, so there's nothing to install.",
+            ].map((text) => (
+              <li key={text} className="flex gap-3 leading-relaxed">
+                <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-[hsl(var(--lp-fence))]" />
+                {text}
+              </li>
+            ))}
+          </ul>
+          <Link href="/security" className="mt-8 inline-block font-semibold underline decoration-2 underline-offset-4 hover:text-primary">
+            How staff data is handled
+          </Link>
+        </div>
+        <div className="lg:order-1">
+          <PhoneFaceCheck />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const WEEK = [
+  { day: "Mon", in: "07:55", out: "16:02", hours: "8.1" },
+  { day: "Tue", in: "07:58", out: "16:00", hours: "8.0" },
+  { day: "Wed", in: "08:07", out: "16:05", hours: "8.0" },
+  { day: "Thu", in: "07:54", out: "16:01", hours: "8.1" },
+  { day: "Fri", in: "07:59", out: "15:29", hours: "7.5" },
+];
+
+/** A paper time card, the way clocking in used to look, filled in by the app. */
+function TimeCard() {
+  return (
+    <div className="relative mx-auto w-full max-w-md pb-10">
+      <div className="relative rotate-[-1.5deg] rounded-md bg-[hsl(var(--lp-paper))] p-5 text-[#262257] shadow-[0_30px_60px_-30px_rgba(20,20,60,0.6)] sm:p-6">
+        <div className="flex items-baseline justify-between gap-3 border-b-2 border-[#262257]/80 pb-2">
+          <p className="font-brand text-3xl font-extrabold leading-none">Amara Okafor</p>
+          <p className="text-right text-sm">Week of 21 December</p>
+        </div>
+        <table className="mt-3 w-full text-left">
+          <thead>
+            <tr className="text-xs text-[#262257]/70">
+              <th className="py-1 font-semibold">Day</th>
+              <th className="py-1 font-semibold">In</th>
+              <th className="py-1 font-semibold">Out</th>
+              <th className="py-1 text-right font-semibold">Hours</th>
+            </tr>
+          </thead>
+          <tbody>
+            {WEEK.map((row, i) => (
+              <tr key={row.day} className="border-t border-dashed border-[#262257]/25">
+                <td className="py-2 text-sm font-semibold">{row.day}</td>
+                <td className="py-2">
+                  <span className="inline-block font-brand text-xl font-bold text-[#3B34B0]" style={{ transform: `rotate(${(i % 2 ? 1 : -1) * 1.2}deg)` }}>
+                    {row.in}
+                  </span>
+                  {row.day === "Wed" && <span className="ml-1 text-[11px] font-bold text-[#C2410C] sm:hidden">late</span>}
+                </td>
+                <td className="relative py-2">
+                  <span className="inline-block font-brand text-xl font-bold text-[#3B34B0]" style={{ transform: `rotate(${(i % 2 ? -1 : 1) * 1}deg)` }}>
+                    {row.out}
+                  </span>
+                  {row.day === "Wed" && (
+                    <span className="absolute left-[4.2rem] top-1/2 hidden -translate-y-1/2 rotate-[-8deg] whitespace-nowrap rounded border-2 border-[#C2410C] px-1.5 font-brand text-base font-extrabold leading-tight text-[#C2410C] sm:inline-block">
+                      7 minutes late
+                    </span>
+                  )}
+                </td>
+                <td className="py-2 text-right font-brand text-xl font-bold">{row.hours}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-3 flex justify-between border-t-2 border-[#262257]/80 pt-2 text-sm font-semibold">
+          <span>Total</span>
+          <span className="font-brand text-xl">39.7 hours</span>
+        </p>
+      </div>
+      <div className="absolute bottom-0 left-2 flex max-w-[calc(100%-1rem)] items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-lg sm:left-6">
+        <FileSpreadsheet className="h-4 w-4 shrink-0 text-[hsl(var(--lp-fence))]" />
+        <span className="truncate">attendance_2026-12-21_to_2026-12-27.csv</span>
+      </div>
+    </div>
+  );
+}
+
+function Payroll() {
+  return (
+    <section className="px-4 py-20 sm:px-6 lg:py-28">
+      <div className="mx-auto grid max-w-6xl items-center gap-14 lg:grid-cols-2">
+        <div>
+          <h2 className="font-brand text-5xl font-extrabold leading-[0.95] sm:text-6xl">Hours you can hand straight to payroll</h2>
+          <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
+            Every clock-in sits next to the shift it belongs to, with minutes late and minutes left early. Choose a week or a month and
+            download a spreadsheet that opens in Excel or Google Sheets.
+          </p>
+          <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">
+            Set each person's contract once, for example 08:00 to 16:00 Monday to Friday, and the rota fills itself every week. Add a
+            one-off shift or cancel a day when plans change.
+          </p>
+        </div>
+        <TimeCard />
+      </div>
+    </section>
+  );
+}
+
+function Pricing() {
+  return (
+    <section className="px-4 pb-20 sm:px-6 lg:pb-28">
+      <div className="mx-auto grid max-w-6xl gap-10 border-t border-border pt-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-end">
+        <div>
+          <p className="font-brand text-[clamp(5rem,14vw,9.5rem)] font-extrabold leading-[0.8] tracking-[-0.02em]">£3.50</p>
+          <p className="mt-4 text-xl font-semibold">per employee, per month</p>
+        </div>
+        <div className="max-w-xl text-lg leading-relaxed text-muted-foreground">
+          <p>Or £3.00 a month when you pay yearly. Admin accounts are free, and your first month costs nothing.</p>
+          <p className="mt-4">
+            You only pay for active staff. Deactivate someone who leaves and they come off your bill the same day.
+          </p>
+          <Link href="/pricing" className="mt-6 inline-block font-semibold text-foreground underline decoration-2 underline-offset-4 hover:text-primary">
+            Work out your monthly cost
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function FinalCta() {
+  return (
+    <section className="px-4 pb-24 sm:px-6">
+      <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[2rem] bg-[hsl(var(--lp-ink))] px-6 py-14 text-white sm:px-12 dark:text-[#0E1330]">
+        <BrandMark tile={false} className="pointer-events-none absolute -right-10 -top-6 h-72 w-72 rotate-6 opacity-[0.12] sm:h-96 sm:w-96" />
+        <div className="relative lg:flex lg:items-center lg:justify-between lg:gap-10">
+          <div>
+            <h2 className="font-brand text-5xl font-extrabold leading-[0.95] sm:text-6xl">Set it up before the next shift.</h2>
+            <p className="mt-4 max-w-xl text-lg leading-relaxed opacity-85">
+              Create your organisation, add your staff and send them your sign-in link. Cancel within the first month and you pay
+              nothing.
+            </p>
+          </div>
+          <Button size="lg" asChild className="mt-8 h-12 shrink-0 bg-white px-6 text-base text-[#19183D] hover:bg-white/90 lg:mt-0">
+            <Link href="/signup">Start your free month</Link>
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }
 
 export default function LandingPage() {
   return (
     <MarketingLayout>
-      {/* Hero */}
-      <section className="glow-bg relative overflow-hidden px-4 pb-20 pt-16 sm:px-6 sm:pt-24">
-        <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-2">
-          <div className="animate-fade-up">
-            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
-              <BadgeCheck className="h-3.5 w-3.5 text-primary" /> First month free · cancel anytime
-            </span>
-            <h1 className="mt-5 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
-              Clock-in that <span className="brand-gradient-text">can't be faked.</span>
-            </h1>
-            <p className="mt-5 max-w-xl text-lg text-muted-foreground">
-              Face-verified, geofenced attendance for teams with hourly staff. Rotas, lateness and payroll-ready
-              timesheets, from £3 per employee a month. Admin seats are free.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Button size="lg" asChild className="brand-gradient h-12 px-6 text-base text-white shadow-glow hover:opacity-95">
-                <Link href="/signup">
-                  Start your free month <ArrowRight className="h-5 w-5" />
-                </Link>
-              </Button>
-              <Button size="lg" variant="outline" asChild className="h-12 px-6 text-base">
-                <Link href="/pricing">See pricing</Link>
-              </Button>
-            </div>
-            <ul className="mt-8 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2">
-              {["Set up in minutes, no hardware", "Works on any phone or laptop", "GDPR consent built in", "Cancel before day 31, pay nothing"].map((t) => (
-                <li key={t} className="flex items-center gap-2">
-                  <Check className="h-4 w-4 text-success" /> {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="animate-fade-up lg:justify-self-end" style={{ animationDelay: "120ms" }}>
-            <PreviewCard />
-          </div>
-        </div>
-      </section>
-
-      {/* Proof strip */}
-      <section className="border-y border-border/60 bg-muted/30 px-4 py-8 sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-10 gap-y-4 text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">Built for</span>
-          {["Cafés & restaurants", "Retail", "Care homes", "Warehouses", "Salons", "Cleaning teams"].map((t) => (
-            <span key={t}>{t}</span>
-          ))}
-        </div>
-      </section>
-
-      {/* How it works */}
-      <section className="px-4 py-20 sm:px-6" id="how-it-works">
-        <div className="mx-auto max-w-6xl">
-          <div className="mx-auto max-w-2xl text-center">
-            <span className="text-sm font-semibold uppercase tracking-widest text-primary">How it works</span>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Up and running before lunch</h2>
-          </div>
-          <div className="mt-12 grid gap-6 md:grid-cols-3">
-            {steps.map((s, i) => (
-              <div key={s.title} className="surface p-6">
-                <div className="brand-gradient flex h-9 w-9 items-center justify-center rounded-xl text-sm font-bold text-white">{i + 1}</div>
-                <h3 className="mt-4 text-lg font-semibold">{s.title}</h3>
-                <p className="mt-2 text-sm text-muted-foreground">{s.body}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Features */}
-      <section className="bg-muted/30 px-4 py-20 sm:px-6" id="features">
-        <div className="mx-auto max-w-6xl">
-          <div className="mx-auto max-w-2xl text-center">
-            <span className="text-sm font-semibold uppercase tracking-widest text-primary">Features</span>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Everything an hourly team needs</h2>
-            <p className="mt-4 text-muted-foreground">No kiosks, no fobs, no spreadsheets.</p>
-          </div>
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {features.map((f) => (
-              <div key={f.title} className="surface group p-6 transition-colors hover:border-primary/40">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <f.icon className="h-5 w-5" />
-                </div>
-                <h3 className="mt-4 font-semibold">{f.title}</h3>
-                <p className="mt-2 text-sm text-muted-foreground">{f.body}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Pricing teaser */}
-      <section className="px-4 py-20 sm:px-6">
-        <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-2">
-          <div>
-            <span className="text-sm font-semibold uppercase tracking-widest text-primary">Pricing</span>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">One price per employee. That's it.</h2>
-            <p className="mt-4 text-muted-foreground">
-              Your first month is free. After that you pay only for active employees. Admin accounts never count. Add
-              or remove staff any time and your bill adjusts automatically.
-            </p>
-            <ul className="mt-6 space-y-3 text-sm">
-              {["Unlimited sites and shifts", "Face and PIN clock-in", "Rotas, lateness and timesheets", "Branded employee portal", "Email support"].map((t) => (
-                <li key={t} className="flex items-center gap-2">
-                  <Check className="h-4 w-4 text-success" /> {t}
-                </li>
-              ))}
-            </ul>
-            <Button asChild className="mt-8" variant="outline">
-              <Link href="/pricing">
-                Full pricing and calculator <ArrowRight className="h-4 w-4" />
-              </Link>
-            </Button>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="surface p-6">
-              <p className="text-sm font-medium text-muted-foreground">Monthly</p>
-              <p className="mt-2 text-4xl font-extrabold">£3.50</p>
-              <p className="text-sm font-medium text-muted-foreground">per employee per month</p>
-              <p className="mt-2 text-sm text-muted-foreground">First month free, then billed monthly.</p>
-            </div>
-            <div className="relative rounded-2xl border border-primary/40 bg-primary/5 p-6">
-              <span className="absolute -top-3 right-4 rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground">Save 14%</span>
-              <p className="text-sm font-medium text-primary">Annual</p>
-              <p className="mt-2 text-4xl font-extrabold">£3.00</p>
-              <p className="text-sm font-medium text-muted-foreground">per employee per month</p>
-              <p className="mt-2 text-sm text-muted-foreground">First month free, then billed yearly.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Trust */}
-      <section className="border-y border-border/60 bg-muted/30 px-4 py-16 sm:px-6">
-        <div className="mx-auto grid max-w-6xl gap-6 md:grid-cols-3">
-          {[
-            { icon: ShieldCheck, title: "Encrypted everywhere", body: "TLS in transit, encrypted at rest, sessions in secure HTTP-only cookies." },
-            { icon: Fingerprint, title: "Biometrics you control", body: "Explicit consent is recorded. Staff can switch to PIN or delete their face data whenever they like." },
-            { icon: Users, title: "Strict tenant isolation", body: "Every query is scoped to your organisation. Nobody else can see your people or their data." },
-          ].map((t) => (
-            <div key={t.title} className="flex gap-4">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                <t.icon className="h-5 w-5" />
-              </div>
-              <div>
-                <h3 className="font-semibold">{t.title}</h3>
-                <p className="mt-1 text-sm text-muted-foreground">{t.body}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="mt-8 text-center">
-          <Link href="/security" className="text-sm font-medium text-primary hover:underline">
-            Read how we protect your data →
-          </Link>
-        </div>
-      </section>
-
-      {/* CTA */}
-      <section className="glow-bg px-4 py-24 text-center sm:px-6">
-        <div className="mx-auto max-w-2xl">
-          <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <Clock className="h-7 w-7" />
-          </div>
-          <h2 className="text-3xl font-bold tracking-tight sm:text-5xl">Stop paying for hours nobody worked.</h2>
-          <p className="mt-4 text-lg text-muted-foreground">Your first month is on us. Set up takes less time than your next shift handover.</p>
-          <Button size="lg" asChild className="brand-gradient mt-8 h-12 px-8 text-base text-white shadow-glow hover:opacity-95">
-            <Link href="/signup">
-              Start your free month <ArrowRight className="h-5 w-5" />
-            </Link>
-          </Button>
-        </div>
-      </section>
+      <Hero />
+      <Morning />
+      <FaceCheck />
+      <Payroll />
+      <Pricing />
+      <FinalCta />
     </MarketingLayout>
   );
 }

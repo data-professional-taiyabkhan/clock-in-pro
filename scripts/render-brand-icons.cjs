@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Renders the Clock-In Pro brand mark to every PNG the app and emails use.
  * Source of truth: client/public/favicon.svg (rounded tile).
  * Run from the repo root:  node scripts/render-brand-icons.cjs
@@ -14,7 +14,7 @@ const tileSvg = fs.readFileSync(path.join(publicDir, "favicon.svg"), "utf8");
 // so the clock sits inside the central safe zone (~80%).
 const fullBleedSvg = tileSvg
   .replace(/rx="120"/g, 'rx="0"')
-  .replace("scale(11.5)", "scale(9)");
+  .replace("scale(6.2)", "scale(5)");
 
 function render(svg, size, file) {
   const png = new Resvg(svg, { fitTo: { mode: "width", value: size }, background: "rgba(0,0,0,0)" }).render().asPng();
