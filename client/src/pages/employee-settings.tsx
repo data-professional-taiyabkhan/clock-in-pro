@@ -341,7 +341,7 @@ export default function EmployeeSettings() {
                             <div className="bg-muted/40 rounded-lg p-4 text-sm space-y-2 border">
                                 <h4 className="font-semibold">Biometric Data Policy (v1.0)</h4>
                                 <ul className="list-disc list-inside space-y-1 text-foreground/80">
-                                    <li>Your face image will be captured and stored securely on encrypted servers.</li>
+                                    <li>We store a numeric template of your face, not a photo, on encrypted servers.</li>
                                     <li>Face data is used <b>only</b> for clock-in/out verification — never shared or sold.</li>
                                     <li>You can <b>withdraw consent</b> and <b>delete all face data</b> at any time.</li>
                                     <li>If you withdraw consent, you must use PIN to clock in.</li>
