@@ -4,9 +4,6 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { db } from '../db';
-import { users } from '@shared/schema';
-import { eq, and, gte, sql } from 'drizzle-orm';
 
 interface RateLimitConfig {
   windowMs: number; // Time window in milliseconds
@@ -120,8 +117,9 @@ export class RateLimiter {
   private static getEntry(key: string): RateLimitEntry | undefined {
     const entry = rateLimitStore.get(key);
     
-    // Clean up expired entries
-    if (entry && Date.now() > entry.resetTime) {
+    // Clean up expired entries (but keep one that is still blocked, so a block lasts its full duration)
+    const stillBlocked = !!entry?.blockUntil && Date.now() < entry.blockUntil;
+    if (entry && Date.now() > entry.resetTime && !stillBlocked) {
       rateLimitStore.delete(key);
       return undefined;
     }
@@ -327,42 +325,31 @@ export function createRateLimitMiddleware(type: keyof typeof RATE_LIMITS) {
 }
 
 /**
- * Specialized rate limit middleware for authentication endpoints
+ * Rate limit for PIN and face clock-ins. Only FAILED attempts count: the route calls
+ * recordAuthFailure(req) on a wrong PIN or a face that doesn't match, so staff who clock
+ * in and out normally are never blocked. A block only pauses these checks; it no longer
+ * deactivates the account (that used to switch staff off, drop them from billing, and
+ * leave them switched off for good if the server restarted during the block).
  */
 export function createAuthRateLimitMiddleware(type: keyof typeof RATE_LIMITS) {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = (req as any).user?.id;
-      const ip = req.ip || req.headers['x-forwarded-for'] as string || req.connection.remoteAddress;
-      
-      const result = await RateLimiter.checkLimit(type, userId, ip);
-      
-      if (!result.allowed) {
-        // For auth endpoints, also check if we should lock the account
-        if (userId && result.blockUntil) {
-          await lockUserAccount(userId, result.blockUntil);
-        }
-        
-        const blockUntil = result.blockUntil ? new Date(result.blockUntil).toISOString() : null;
-        
+      const ip = req.ip || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress;
+
+      const status = RateLimiter.getStatus(type, userId, ip);
+      if (status?.blockUntil && Date.now() < status.blockUntil) {
+        const retryAfter = Math.ceil((status.blockUntil - Date.now()) / 1000);
+        const minutes = Math.max(1, Math.ceil(retryAfter / 60));
         return res.status(429).json({
           error: 'Rate limit exceeded',
-          message: `Too many ${type} attempts. Your account may be temporarily locked.`,
-          remaining: result.remaining,
-          resetTime: new Date(result.resetTime).toISOString(),
-          blockUntil,
-          retryAfter: Math.ceil((result.resetTime - Date.now()) / 1000),
-          accountLocked: !!result.blockUntil
+          message: `Too many failed ${RATE_LIMIT_LABELS[type] ?? type} attempts. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+          blockUntil: new Date(status.blockUntil).toISOString(),
+          retryAfter,
         });
       }
-      
-      res.set({
-        'X-RateLimit-Limit': RATE_LIMITS[type].maxAttempts.toString(),
-        'X-RateLimit-Remaining': result.remaining.toString(),
-        'X-RateLimit-Reset': Math.ceil(result.resetTime / 1000).toString()
-      });
-      
-      (req as any).rateLimit = result;
+
+      (req as any).recordAuthFailure = () => RateLimiter.checkLimit(type, userId, ip);
       next();
     } catch (error) {
       console.error('[RATE_LIMIT] Auth middleware error:', error);
@@ -371,39 +358,10 @@ export function createAuthRateLimitMiddleware(type: keyof typeof RATE_LIMITS) {
   };
 }
 
-/**
- * Lock user account temporarily
- */
-async function lockUserAccount(userId: number, unlockTime: number): Promise<void> {
-  try {
-    await db.update(users)
-      .set({ 
-        isActive: false,
-        updatedAt: new Date()
-      })
-      .where(eq(users.id, userId));
-    
-    console.warn(`[SECURITY] User ${userId} account locked until ${new Date(unlockTime).toISOString()}`);
-    
-    // Schedule account unlock
-    setTimeout(async () => {
-      try {
-        await db.update(users)
-          .set({ 
-            isActive: true,
-            updatedAt: new Date()
-          })
-          .where(eq(users.id, userId));
-        
-        console.log(`[SECURITY] User ${userId} account unlocked`);
-      } catch (error) {
-        console.error(`[SECURITY] Failed to unlock user ${userId}:`, error);
-      }
-    }, unlockTime - Date.now());
-    
-  } catch (error) {
-    console.error(`[SECURITY] Failed to lock user ${userId}:`, error);
-  }
+/** Count one failed PIN or face attempt for this request (see createAuthRateLimitMiddleware). */
+export async function recordAuthFailure(req: Request): Promise<void> {
+  const record = (req as any).recordAuthFailure as undefined | (() => Promise<unknown>);
+  if (record) await record();
 }
 
 // Cleanup expired entries every 5 minutes

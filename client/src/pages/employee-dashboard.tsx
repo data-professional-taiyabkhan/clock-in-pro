@@ -21,11 +21,7 @@ import { useOrganization } from "@/features/admin/use-admin-data";
 import { statusTone, useMyShifts } from "@/features/admin/schedule-api";
 import { addDays, keyToDate, startOfWeek, todayKey } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-
-interface UserLocation {
-  latitude?: number;
-  longitude?: number;
-}
+import { getUserLocation, type UserLocation } from "@/lib/geo";
 
 interface TodayAttendance {
   record: any | null;
@@ -33,18 +29,6 @@ interface TodayAttendance {
   activeRecord: any | null;
   isClockedIn: boolean;
   hasForgottenClockOut: boolean;
-}
-
-/** Best-effort GPS fix. Resolves undefined if unavailable; the server decides whether location is required. */
-function getUserLocation(): Promise<UserLocation | undefined> {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(undefined);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-      () => resolve(undefined),
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 120000 }
-    );
-  });
 }
 
 export default function EmployeeDashboard() {
@@ -76,6 +60,8 @@ export default function EmployeeDashboard() {
   const refreshAttendance = () => {
     queryClient.invalidateQueries({ queryKey: ["/api/attendance/today"] });
     queryClient.invalidateQueries({ queryKey: ["/api/attendance"] });
+    // Shift badges (on time / late / no-show) depend on the clock-ins too
+    queryClient.invalidateQueries({ queryKey: ["/api/my-shifts"] });
   };
 
   // Attach the stream once both it and the <video> exist.

@@ -388,7 +388,7 @@ function ShiftDialog({ employee, date, cell, locations, onClose }: { employee: R
         </div>
         <div className="space-y-1">
           <Label>Note (optional)</Label>
-          <Textarea rows={2} maxLength={240} value={notes} onChange={(ev) => setNotes(ev.target.value)} placeholder="Covering for Ben" />
+          <Textarea rows={2} maxLength={240} value={notes} onChange={(ev) => setNotes(ev.target.value)} placeholder="e.g. Covering a colleague's shift" />
         </div>
 
         <div className="flex flex-wrap justify-between gap-2 pt-2">

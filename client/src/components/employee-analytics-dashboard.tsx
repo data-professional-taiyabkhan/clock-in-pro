@@ -33,9 +33,31 @@ interface PersonalAnalytics {
     isCurrentlyWorking: boolean;
     clockInFormatted: string;
     clockOutFormatted: string | null;
+    sessions?: Array<{ in: string; out: string | null }>;
     dateFormatted: string;
     notes: string | null;
   }>;
+}
+
+/** "09:00–12:30, 13:00–17:05" in local time; an open session shows "now". */
+function formatSessions(sessions: Array<{ in: string; out: string | null }>): string {
+  return sessions
+    .map((s) => `${format(new Date(s.in), "HH:mm")}–${s.out ? format(new Date(s.out), "HH:mm") : "now"}`)
+    .join(", ");
+}
+
+/** The server sends ISO timestamps (comma-separated when there were several sessions). Show them as local HH:mm. */
+function formatTimes(list: string | null): string {
+  if (!list) return "";
+  return list
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t) => {
+      const d = new Date(t);
+      return Number.isNaN(d.getTime()) ? t : format(d, "HH:mm");
+    })
+    .join(", ");
 }
 
 export function EmployeeAnalyticsDashboard() {
@@ -80,9 +102,9 @@ export function EmployeeAnalyticsDashboard() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">My Work Hours</h2>
+          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">My Work Hours</h2>
           <p className="text-muted-foreground">
             Track your attendance and working hours
           </p>
@@ -113,7 +135,7 @@ export function EmployeeAnalyticsDashboard() {
               {analytics.summary.totalWholeHours}h {analytics.summary.totalMinutes}m
             </div>
             <p className="text-xs text-muted-foreground">
-              {analytics.summary.totalSeconds}s precision
+              {analytics.summary.totalHours.toFixed(2)} hours in total
             </p>
           </CardContent>
         </Card>
@@ -126,7 +148,7 @@ export function EmployeeAnalyticsDashboard() {
           <CardContent>
             <div className="text-2xl font-bold">{analytics.summary.totalDays}</div>
             <p className="text-xs text-muted-foreground">
-              {format(new Date(analytics.startDate), 'MMM dd')} - {format(new Date(analytics.endDate), 'MMM dd')}
+              {format(new Date(analytics.startDate), 'd MMM')} – {format(new Date(analytics.endDate), 'd MMM')}
             </p>
           </CardContent>
         </Card>
@@ -189,12 +211,18 @@ export function EmployeeAnalyticsDashboard() {
                   <div className="flex items-center space-x-4">
                     <div>
                       <p className="font-medium">{record.dateFormatted}</p>
-                      <div className="flex items-center space-x-2 text-sm text-muted-foreground">
-                        <span>In: {record.clockInFormatted}</span>
-                        {record.clockOutFormatted && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                        {record.sessions?.length ? (
+                          <span>{formatSessions(record.sessions)}</span>
+                        ) : (
                           <>
-                            <span>•</span>
-                            <span>Out: {record.clockOutFormatted}</span>
+                            <span>In: {formatTimes(record.clockInFormatted)}</span>
+                            {record.clockOutFormatted && (
+                              <>
+                                <span>•</span>
+                                <span>Out: {formatTimes(record.clockOutFormatted)}</span>
+                              </>
+                            )}
                           </>
                         )}
                         {record.isCurrentlyWorking && (
@@ -207,10 +235,10 @@ export function EmployeeAnalyticsDashboard() {
                   </div>
                   <div className="text-right">
                     <p className="font-medium">
-                      {record.hoursWorked}h {record.minutesWorked}m {record.secondsWorked}s
+                      {record.hoursWorked}h {record.minutesWorked}m
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      {record.totalHours} hours total
+                      {record.totalHours.toFixed(2)} hours
                     </p>
                   </div>
                 </div>

@@ -7,7 +7,9 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { apiRequest } from "@/lib/queryClient";
+import { cleanError } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { AdvancedFaceTraining } from "@/components/advanced-face-training";
 import {
@@ -33,6 +35,7 @@ export default function EmployeeSettings() {
     const [showPinForm, setShowPinForm] = useState(false);
     const [showConsentForm, setShowConsentForm] = useState(false);
     const [showFaceRegistration, setShowFaceRegistration] = useState(false);
+    const [confirmDeleteFace, setConfirmDeleteFace] = useState(false);
 
     // Fetch current user
     const { data: user } = useQuery<any>({
@@ -51,7 +54,8 @@ export default function EmployeeSettings() {
             return apiRequest("/api/user/setup-pin", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ pin }),
+                // The server checks both fields match (setupPinSchema); the form already compared them
+                body: JSON.stringify({ pin, confirmPin: pin }),
             });
         },
         onSuccess: () => {
@@ -62,7 +66,7 @@ export default function EmployeeSettings() {
             queryClient.invalidateQueries({ queryKey: ["/api/user"] });
         },
         onError: (err: Error) => {
-            toast({ title: "Failed to set PIN", description: err.message, variant: "destructive" });
+            toast({ title: "Failed to set PIN", description: cleanError(err), variant: "destructive" });
         },
     });
 
@@ -75,7 +79,7 @@ export default function EmployeeSettings() {
             queryClient.invalidateQueries({ queryKey: ["/api/user"] });
         },
         onError: (err: Error) => {
-            toast({ title: "Failed", description: err.message, variant: "destructive" });
+            toast({ title: "Failed", description: cleanError(err), variant: "destructive" });
         },
     });
 
@@ -94,7 +98,7 @@ export default function EmployeeSettings() {
             queryClient.invalidateQueries({ queryKey: ["/api/user/consent"] });
         },
         onError: (err: Error) => {
-            toast({ title: "Failed", description: err.message, variant: "destructive" });
+            toast({ title: "Failed", description: cleanError(err), variant: "destructive" });
         },
     });
 
@@ -109,7 +113,7 @@ export default function EmployeeSettings() {
             queryClient.invalidateQueries({ queryKey: ["/api/user/consent"] });
         },
         onError: (err: Error) => {
-            toast({ title: "Failed", description: err.message, variant: "destructive" });
+            toast({ title: "Failed", description: cleanError(err), variant: "destructive" });
         },
     });
 
@@ -144,7 +148,7 @@ export default function EmployeeSettings() {
             queryClient.invalidateQueries({ queryKey: ["/api/user"] });
         },
         onError: (err: Error) => {
-            toast({ title: "Registration failed", description: err.message, variant: "destructive" });
+            toast({ title: "Registration failed", description: cleanError(err), variant: "destructive" });
         },
     });
 
@@ -342,7 +346,7 @@ export default function EmployeeSettings() {
                                     <li>You can <b>withdraw consent</b> and <b>delete all face data</b> at any time.</li>
                                     <li>If you withdraw consent, you must use PIN to clock in.</li>
                                     <li>Face data is encrypted at rest and in transit.</li>
-                                    <li>Your organisation's administrator can configure automatic data retention periods.</li>
+                                    <li>If your employer deactivates or removes your account, your face data is deleted.</li>
                                 </ul>
                             </div>
                             <div className="flex gap-3">
@@ -374,11 +378,7 @@ export default function EmployeeSettings() {
                         <CardContent>
                             <Button
                                 variant="destructive"
-                                onClick={() => {
-                                    if (window.confirm("Are you sure? This will permanently delete your face data and revoke biometric consent. You will need to use PIN to clock in.")) {
-                                        deleteFaceDataMutation.mutate();
-                                    }
-                                }}
+                                onClick={() => setConfirmDeleteFace(true)}
                                 disabled={deleteFaceDataMutation.isPending}
                             >
                                 {deleteFaceDataMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
@@ -386,6 +386,16 @@ export default function EmployeeSettings() {
                             </Button>
                         </CardContent>
                     </Card>
+                    <ConfirmDialog
+                        open={confirmDeleteFace}
+                        onOpenChange={setConfirmDeleteFace}
+                        title="Delete your face data?"
+                        description="This permanently deletes your face data and withdraws your biometric consent. You'll clock in with your PIN from now on. This can't be undone."
+                        confirmLabel="Delete face data"
+                        destructive
+                        pending={deleteFaceDataMutation.isPending}
+                        onConfirm={() => deleteFaceDataMutation.mutate(undefined, { onSettled: () => setConfirmDeleteFace(false) })}
+                    />
                 </>
             )}
         </div>

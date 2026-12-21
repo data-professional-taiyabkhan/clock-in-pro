@@ -92,7 +92,7 @@ export function PinSetupDialog({ isOpen, onClose, onSuccess }: PinSetupDialogPro
 
   const handlePinChange = (e: React.ChangeEvent<HTMLInputElement>, field: 'pin' | 'confirmPin') => {
     const value = e.target.value.replace(/\D/g, ''); // Only allow digits
-    if (value.length <= 6) {
+    if (value.length <= 8) {
       if (field === 'pin') {
         setPin(value);
       } else {
@@ -102,7 +102,7 @@ export function PinSetupDialog({ isOpen, onClose, onSuccess }: PinSetupDialogPro
     }
   };
 
-  const isValidPin = pin.length >= 4 && pin === confirmPin && pin.length <= 6;
+  const isValidPin = pin.length >= 4 && pin === confirmPin && pin.length <= 8;
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
@@ -129,7 +129,7 @@ export function PinSetupDialog({ isOpen, onClose, onSuccess }: PinSetupDialogPro
                 onChange={(e) => handlePinChange(e, 'pin')}
                 placeholder="Enter new PIN"
                 className="pr-10"
-                maxLength={6}
+                maxLength={8}
                 autoComplete="off"
                 disabled={isLoading}
               />
@@ -160,7 +160,7 @@ export function PinSetupDialog({ isOpen, onClose, onSuccess }: PinSetupDialogPro
                 onChange={(e) => handlePinChange(e, 'confirmPin')}
                 placeholder="Confirm your PIN"
                 className="pr-10"
-                maxLength={6}
+                maxLength={8}
                 autoComplete="off"
                 disabled={isLoading}
               />
@@ -182,7 +182,7 @@ export function PinSetupDialog({ isOpen, onClose, onSuccess }: PinSetupDialogPro
           </div>
 
           <div className="text-xs text-muted-foreground">
-            <p>• PIN must be 4-6 digits long</p>
+            <p>• PIN must be 4–8 digits long</p>
             <p>• Use only numbers (0-9)</p>
             <p>• Choose a PIN you can remember easily</p>
           </div>

@@ -16,7 +16,7 @@ export function registerPinRoutes(app: Express) {
         } catch (error) {
             console.error("PIN setup error:", error);
             if (error instanceof z.ZodError) {
-                return res.status(400).json({ message: "Invalid PIN data", errors: error.errors });
+                return res.status(400).json({ message: error.errors[0]?.message || "Invalid PIN data", errors: error.errors });
             }
             res.status(500).json({ message: "Failed to set PIN" });
         }

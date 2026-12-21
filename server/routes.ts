@@ -10,7 +10,7 @@ import { db } from "./db";
 import crypto from "crypto";
 import { format, differenceInMinutes, differenceInSeconds, startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths } from "date-fns";
 import { AuditLogger } from "./lib/audit-logger";
-import { RateLimiter, createRateLimitMiddleware, createAuthRateLimitMiddleware } from "./lib/rate-limiter";
+import { RateLimiter, createRateLimitMiddleware, createAuthRateLimitMiddleware, recordAuthFailure } from "./lib/rate-limiter";
 import { DeviceFingerprinting } from "./lib/device-fingerprinting";
 import { AnomalyDetection } from "./lib/anomaly-detection";
 import { sendInvitationEmail, sendSignupCodeEmail, sendLoginCodeEmail, sendEmployeeWelcomeEmail, type SendResult } from "./lib/email";
@@ -118,6 +118,54 @@ function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
   return R * c; // Distance in meters
+}
+
+type GeoFix = { latitude?: unknown; longitude?: unknown } | null | undefined;
+
+/**
+ * Geofence for staff assigned to work sites; staff with no sites can clock in anywhere.
+ * Returns null when the fix is inside one of their sites, otherwise the error to send back.
+ */
+async function checkGeofence(
+  userId: number,
+  fix: GeoFix,
+): Promise<null | { status: number; message: string; failureReason: string; minDistance?: number }> {
+  const assigned = await storage.getEmployeeLocations(userId);
+  if (assigned.length === 0) return null;
+
+  const lat = fix ? parseFloat(String(fix.latitude)) : NaN;
+  const lon = fix ? parseFloat(String(fix.longitude)) : NaN;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return {
+      status: 400,
+      message: "Location verification required. Please allow location access and try again.",
+      failureReason: "Location verification required",
+    };
+  }
+
+  let minDistance = Infinity;
+  for (const site of assigned) {
+    if (!site.latitude || !site.longitude) continue;
+    const distance = calculateDistance(lat, lon, parseFloat(site.latitude), parseFloat(site.longitude));
+    if (distance <= (site.radiusMeters || 100)) return null;
+    minDistance = Math.min(minDistance, distance);
+  }
+
+  const names = assigned.map((site) => site.name).join(", ");
+  return {
+    status: 403,
+    message: `You are not within range of any assigned work location (${names}). Please move closer to your assigned work location.`,
+    failureReason: `Not within range of assigned locations: ${names}`,
+    minDistance: Number.isFinite(minDistance) ? Math.round(minDistance) : undefined,
+  };
+}
+
+/** An open clock-in younger than the auto clock-out window, if there is one. */
+async function getOpenClockIn(userId: number) {
+  const open = await storage.getActiveAttendanceRecord(userId);
+  if (!open) return undefined;
+  const ageMs = Date.now() - new Date(open.clockInTime).getTime();
+  return ageMs < 14 * 60 * 60 * 1000 ? open : undefined;
 }
 
 // Liveness detection stub — placeholder until a local model is integrated.
@@ -1102,22 +1150,30 @@ export function registerRoutes(app: Express): Server {
 
           let attendanceRecord;
           if (action === 'out') {
-            const today = await todayKeyForOrg(req.user!.organizationId);
-            const todayRecord = await storage.getTodayAttendanceRecord(req.user!.id, today);
-            if (!todayRecord || todayRecord.clockOutTime) {
+            // The latest open session, even if it's the second one today
+            const openRecord = await getOpenClockIn(req.user!.id);
+            if (!openRecord) {
               return res.status(400).json({
                 verified: false,
-                message: "No active clock-in found for today or already clocked out.",
+                message: "You're not clocked in, so there's nothing to clock out of.",
                 canUsePin: req.user!.pinEnabled
               });
             }
-            attendanceRecord = await storage.updateAttendanceRecord(todayRecord.id, { clockOutTime: new Date() });
+            attendanceRecord = await storage.updateAttendanceRecord(openRecord.id, { clockOutTime: new Date() });
           } else {
+            if (await getOpenClockIn(req.user!.id)) {
+              return res.status(400).json({
+                verified: false,
+                message: "You're already clocked in. Clock out first.",
+                canUsePin: req.user!.pinEnabled
+              });
+            }
             attendanceRecord = await storage.createAttendanceRecord({
               userId: req.user!.id,
               organizationId: req.user!.organizationId!,
               clockInTime: new Date(),
               date: await todayKeyForOrg(req.user!.organizationId),
+              checkInMethod: 'face',
             });
           }
 
@@ -1149,6 +1205,7 @@ export function registerRoutes(app: Express): Server {
           );
 
           console.log(`✗ Face verification REJECTED for ${req.user!.email} (distance=${dist.toFixed(4)})`);
+          await recordAuthFailure(req);
           return res.status(400).json({
             verified: false,
             message: "Face didn't match. Try better lighting, or use your PIN.",
@@ -1208,10 +1265,6 @@ export function registerRoutes(app: Express): Server {
         const finalLocation = location || userLocation;
         const deviceInfo = AuditLogger.extractDeviceInfo(req);
 
-        // Geofence: only enforce if the employee has assigned locations.
-        // Employees with no assigned locations can clock in from anywhere.
-        const assignedLocations = await storage.getEmployeeLocations(req.user!.id);
-
         const validation = verifyPinSchema.safeParse({ pin });
 
         if (!validation.success) {
@@ -1263,10 +1316,35 @@ export function registerRoutes(app: Express): Server {
             }
           );
 
+          await recordAuthFailure(req);
           return res.status(400).json({
             message: "Invalid PIN. Please try again.",
             verified: false
           });
+        }
+
+        if (action !== 'out') {
+          // Same site rule as face clock-in: staff tied to a site must be there.
+          const fence = await checkGeofence(req.user!.id, finalLocation);
+          if (fence) {
+            await AuditLogger.logPinVerification(
+              req.user!.id,
+              req.user!.organizationId!,
+              false,
+              {
+                locationLatitude: finalLocation ? parseFloat(finalLocation.latitude) : undefined,
+                locationLongitude: finalLocation ? parseFloat(finalLocation.longitude) : undefined,
+                deviceInfo,
+                failureReason: fence.failureReason,
+                metadata: { action, minDistance: fence.minDistance }
+              }
+            );
+            return res.status(fence.status).json({ verified: false, message: fence.message });
+          }
+
+          if (await getOpenClockIn(req.user!.id)) {
+            return res.status(400).json({ verified: false, message: "You're already clocked in. Clock out first." });
+          }
         }
 
         // Log successful PIN verification
@@ -1290,17 +1368,17 @@ export function registerRoutes(app: Express): Server {
         // Create attendance record based on action
         let attendanceRecord;
         if (action === 'out') {
-          const today = await todayKeyForOrg(req.user!.organizationId);
-          const todayRecord = await storage.getTodayAttendanceRecord(req.user!.id, today);
+          // The latest open session, even if it's the second one today
+          const openRecord = await getOpenClockIn(req.user!.id);
 
-          if (!todayRecord || todayRecord.clockOutTime) {
+          if (!openRecord) {
             return res.status(400).json({
               verified: false,
-              message: "No active clock-in found for today or already clocked out."
+              message: "You're not clocked in, so there's nothing to clock out of."
             });
           }
 
-          attendanceRecord = await storage.updateAttendanceRecord(todayRecord.id, {
+          attendanceRecord = await storage.updateAttendanceRecord(openRecord.id, {
             clockOutTime: new Date(),
           });
         } else {
@@ -1483,76 +1561,25 @@ export function registerRoutes(app: Express): Server {
   });
 
   // Attendance management
-  app.post("/api/clock-in", requireAuth, async (req, res) => {
-    try {
-      const { locationPostcode, verified, method = "face" } = req.body;
-
-      if (!verified) {
-        return res.status(400).json({ message: "Face verification required for check-in" });
-      }
-
-      const today = await todayKeyForOrg(req.user!.organizationId);
-
-      // Check if user has any active (unclosed) sessions today
-      const records = await storage.getUserAttendanceRecords(req.user!.id, 20);
-      const todayRecords = records.filter(record => record.date === today);
-      const activeRecord = todayRecords.find(record => !record.clockOutTime);
-
-      if (activeRecord) {
-        return res.status(400).json({ message: "Please clock out before clocking in again" });
-      }
-
-      // Get location if postcode provided
-      let locationId = null;
-      if (locationPostcode) {
-        const location = await storage.getLocationByPostcode(locationPostcode);
-        locationId = location?.id || null;
-      }
-
-      const attendanceRecord = await storage.createAttendanceRecord({
-        userId: req.user!.id,
-        organizationId: req.user!.organizationId!,
-        clockInTime: new Date(),
-        date: today,
-        locationId,
-        checkInMethod: method,
-      });
-
-      res.json(attendanceRecord);
-    } catch (error) {
-      console.error("Clock in error:", error);
-      res.status(500).json({ message: "Failed to clock in" });
-    }
+  // Retired: this endpoint trusted a client-sent "verified" flag, so anyone could clock in
+  // without a face scan, PIN or site check. Clock-ins now only happen in /api/verify-face
+  // and /api/verify-pin, which verify on the server.
+  app.post("/api/clock-in", requireAuth, (_req, res) => {
+    res.status(410).json({ message: "Clock in with your face or PIN from the dashboard." });
   });
 
   app.post("/api/clock-out", requireAuth, async (req, res) => {
     try {
-      const today = await todayKeyForOrg(req.user!.organizationId);
-
-      // Get all attendance records and find the most recent one without clock-out
-      const records = await storage.getUserAttendanceRecords(req.user!.id, 20);
-      const todayRecords = records.filter(record => record.date === today);
-
-      // Find the most recent record that doesn't have a clock-out time
-      const activeRecord = todayRecords
-        .sort((a, b) => new Date(b.clockInTime).getTime() - new Date(a.clockInTime).getTime())
-        .find(record => !record.clockOutTime);
+      // Same rule as the dashboard's "clocked in" state: the latest open session within the
+      // auto clock-out window, even if it started before midnight (night shifts).
+      const activeRecord = await getOpenClockIn(req.user!.id);
 
       if (!activeRecord) {
         return res.status(400).json({ message: "You are not currently clocked in" });
       }
 
-      // Double check that this record hasn't already been clocked out
-      if (activeRecord.clockOutTime) {
-        return res.status(400).json({ message: "This session is already clocked out" });
-      }
-
-      const clockOutTime = new Date();
-      const totalMinutes = differenceInMinutes(clockOutTime, new Date(activeRecord.clockInTime));
-      const totalHours = (totalMinutes / 60).toFixed(2);
-
       const updatedRecord = await storage.updateAttendanceRecord(activeRecord.id, {
-        clockOutTime,
+        clockOutTime: new Date(),
       });
 
       console.log(`User ${req.user!.email} clocked out from session ${activeRecord.id}`);
@@ -1848,6 +1875,7 @@ export function registerRoutes(app: Express): Server {
           minutesWorked,
           secondsWorked,
           totalHours,
+          workedSeconds: totalDaySeconds,
           isCurrentlyWorking,
           hasAutoClockout,
           sessionCount: dayRecords.length,
@@ -1855,11 +1883,12 @@ export function registerRoutes(app: Express): Server {
         };
       });
 
-      // Calculate totals
-      const totalHours = dailyBreakdown.reduce((sum, day) => sum + day.totalHours, 0);
-      const totalMinutes = Math.floor((totalHours % 1) * 60);
-      const totalWholeHours = Math.floor(totalHours);
-      const totalSeconds = Math.floor(((totalHours % 1) * 60 % 1) * 60);
+      // Calculate totals from exact seconds so they match the daily rows
+      const totalWorkedSeconds = dailyBreakdown.reduce((sum, day) => sum + day.workedSeconds, 0);
+      const totalHours = totalWorkedSeconds / 3600;
+      const totalWholeHours = Math.floor(totalWorkedSeconds / 3600);
+      const totalMinutes = Math.floor((totalWorkedSeconds % 3600) / 60);
+      const totalSeconds = totalWorkedSeconds % 60;
 
       res.json({
         employee: {
@@ -1979,21 +2008,31 @@ export function registerRoutes(app: Express): Server {
           minutesWorked,
           secondsWorked,
           totalHours,
+          workedSeconds: totalDaySeconds,
+          // Each clock-in/clock-out pair, earliest first (a day can have several, e.g. around a break)
+          sessions: dayRecords
+            .map((r) => ({
+              in: new Date(r.clockInTime).toISOString(),
+              out: r.clockOutTime ? new Date(r.clockOutTime).toISOString() : null,
+            }))
+            .sort((a, b) => a.in.localeCompare(b.in)),
           isCurrentlyWorking,
           hasAutoClockout,
           clockInFormatted: clockInTimes.join(', '),
           clockOutFormatted: clockOutTimes.length > 0 ? clockOutTimes.join(', ') : null,
-          dateFormatted: format(new Date(date), 'MMM dd, yyyy'),
+          dateFormatted: format(new Date(date), 'EEE d MMM yyyy'),
           sessionCount: dayRecords.length,
           notes: dayRecords.map(r => r.notes).filter(Boolean).join('; ') || null
         };
       });
 
       // Calculate totals — Days Worked = distinct dates with closed or valid-open records
-      const totalHours = dailyBreakdown.reduce((sum, day) => sum + day.totalHours, 0);
-      const totalMinutes = Math.floor((totalHours % 1) * 60);
-      const totalWholeHours = Math.floor(totalHours);
-      const totalSeconds = Math.floor(((totalHours % 1) * 60 % 1) * 60);
+      // Sum exact seconds (not the rounded per-day hours) so the total matches the daily rows
+      const totalWorkedSeconds = dailyBreakdown.reduce((sum, day) => sum + day.workedSeconds, 0);
+      const totalHours = totalWorkedSeconds / 3600;
+      const totalWholeHours = Math.floor(totalWorkedSeconds / 3600);
+      const totalMinutes = Math.floor((totalWorkedSeconds % 3600) / 60);
+      const totalSeconds = totalWorkedSeconds % 60;
 
       // "Days worked" = days with closed records or valid in-progress sessions
       const daysWorked = dailyBreakdown.filter(d =>

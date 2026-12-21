@@ -6,6 +6,7 @@ import { Label } from './ui/label';
 import { Alert, AlertDescription } from './ui/alert';
 import { Loader2, Eye, EyeOff, KeyRound } from 'lucide-react';
 import { useToast } from '../hooks/use-toast';
+import { getUserLocation } from '../lib/geo';
 
 interface PinAuthDialogProps {
   isOpen: boolean;
@@ -42,6 +43,8 @@ export function PinAuthDialog({
     setError('');
 
     try {
+      // Staff tied to a work site must be on site to clock in, so send a GPS fix with the PIN.
+      const fix = location || userLocation || (action === 'in' ? await getUserLocation() : undefined);
       const response = await fetch('/api/verify-pin', {
         method: 'POST',
         headers: {
@@ -51,8 +54,7 @@ export function PinAuthDialog({
         body: JSON.stringify({
           pin,
           action,
-          location,
-          userLocation
+          location: fix,
         }),
       });
 
@@ -96,7 +98,7 @@ export function PinAuthDialog({
 
   const handlePinChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value.replace(/\D/g, ''); // Only allow digits
-    if (value.length <= 6) {
+    if (value.length <= 8) {
       setPin(value);
       setError('');
     }
@@ -127,7 +129,8 @@ export function PinAuthDialog({
                 onChange={handlePinChange}
                 placeholder="Enter your PIN"
                 className="pr-10"
-                maxLength={6}
+                inputMode="numeric"
+                maxLength={8}
                 autoComplete="off"
                 disabled={isLoading}
               />
@@ -147,7 +150,7 @@ export function PinAuthDialog({
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              4-6 digit PIN
+              4–8 digit PIN
             </p>
           </div>
 

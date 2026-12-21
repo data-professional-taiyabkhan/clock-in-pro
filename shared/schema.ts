@@ -567,8 +567,8 @@ export const changePasswordSchema = z.object({
 
 // PIN setup schema
 export const setupPinSchema = z.object({
-  pin: z.string().min(4).max(6).regex(/^\d+$/, "PIN must contain only digits"),
-  confirmPin: z.string().min(4).max(6),
+  pin: z.string().min(4, "PIN must be at least 4 digits").max(8, "PIN can be at most 8 digits").regex(/^\d+$/, "PIN must contain only digits"),
+  confirmPin: z.string().min(4).max(8),
 }).refine(data => data.pin === data.confirmPin, {
   message: "PINs don't match",
   path: ["confirmPin"],
@@ -576,7 +576,7 @@ export const setupPinSchema = z.object({
 
 // PIN verification schema
 export const verifyPinSchema = z.object({
-  pin: z.string().min(4).max(6).regex(/^\d+$/, "PIN must contain only digits"),
+  pin: z.string().min(4).max(8).regex(/^\d+$/, "PIN must contain only digits"),
 });
 
 // Consent schema

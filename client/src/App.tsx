@@ -66,7 +66,10 @@ function Router() {
       <Route path="/terms" component={TermsPage} />
       <Route path="/forgot-password" component={ForgotPasswordPage} />
       <Route path="/reset-password" component={ResetPasswordPage} />
-      <Route path="/org/:slug" component={OrgLoginPage} />
+      {/* Staff who are already signed in go straight to their dashboard; admins can still preview the page */}
+      <Route path="/org/:slug">
+        {user && user.role !== "admin" ? <Redirect to="/" /> : <OrgLoginPage />}
+      </Route>
       <Route path="/invite/:token" component={InvitePage} />
 
       {!user ? (
