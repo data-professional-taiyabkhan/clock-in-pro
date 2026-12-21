@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Copy, MoreHorizontal, ScanFace, Trash2, UserMinus, UserPlus, UserRoundCheck, Users } from "lucide-react";
+import { Copy, MailCheck, MailWarning, MoreHorizontal, ScanFace, Trash2, UserMinus, UserPlus, UserRoundCheck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -24,18 +25,31 @@ export function EmployeesTab({ currentUserId }: { currentUserId: number }) {
   const { data: employees = [], isLoading } = useEmployees();
   const { data: assignments = [] } = useAssignments();
   const [createOpen, setCreateOpen] = useState(false);
-  const [created, setCreated] = useState<{ user: SafeUser; defaultPassword: string } | null>(null);
+  const [created, setCreated] = useState<{
+    user: SafeUser;
+    defaultPassword: string;
+    loginUrl: string;
+    emailRequested: boolean;
+    emailSent: boolean;
+  } | null>(null);
+  const [sendEmail, setSendEmail] = useState(true);
   const [toDelete, setToDelete] = useState<SafeUser | null>(null);
   const [toDeactivate, setToDeactivate] = useState<SafeUser | null>(null);
 
   const createMutation = useMutation({
-    mutationFn: async (data: { firstName: string; lastName: string; email: string }) =>
+    mutationFn: async (data: { firstName: string; lastName: string; email: string; sendEmail: boolean }) =>
       apiRequest("/api/employees", { method: "POST", body: { ...data, role: "employee" } }),
-    onSuccess: (result) => {
+    onSuccess: (result, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/employees"] });
       queryClient.invalidateQueries({ queryKey: ["/api/billing/status"] });
       setCreateOpen(false);
-      setCreated({ user: result.user, defaultPassword: result.defaultPassword });
+      setCreated({
+        user: result.user,
+        defaultPassword: result.defaultPassword,
+        loginUrl: result.loginUrl || `${window.location.origin}/login`,
+        emailRequested: variables.sendEmail,
+        emailSent: Boolean(result.emailSent),
+      });
     },
     onError: (e) => toast({ title: "Couldn't create employee", description: cleanError(e), variant: "destructive" }),
   });
@@ -191,7 +205,7 @@ export function EmployeesTab({ currentUserId }: { currentUserId: number }) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Add employee</DialogTitle>
-            <DialogDescription>They sign in at your organisation link with the temporary password shown next.</DialogDescription>
+            <DialogDescription>We create their account with a temporary password. They sign in at your organisation's link.</DialogDescription>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -201,6 +215,7 @@ export function EmployeesTab({ currentUserId }: { currentUserId: number }) {
                 firstName: String(fd.get("firstName") || "").trim(),
                 lastName: String(fd.get("lastName") || "").trim(),
                 email: String(fd.get("email") || "").trim().toLowerCase(),
+                sendEmail,
               });
             }}
             className="space-y-4"
@@ -219,6 +234,13 @@ export function EmployeesTab({ currentUserId }: { currentUserId: number }) {
               <Label htmlFor="email">Email</Label>
               <Input id="email" name="email" type="email" placeholder="amara@company.com" required />
             </div>
+            <label htmlFor="sendEmail" className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-muted/40 p-3">
+              <Checkbox id="sendEmail" checked={sendEmail} onCheckedChange={(v) => setSendEmail(v === true)} className="mt-0.5" />
+              <span className="text-sm">
+                <span className="font-medium">Email them their sign-in details</span>
+                <span className="block text-xs text-muted-foreground">Their sign-in link and temporary password, sent from Clock-In Pro. You'll also see the password on the next screen.</span>
+              </span>
+            </label>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
                 Cancel
@@ -236,13 +258,25 @@ export function EmployeesTab({ currentUserId }: { currentUserId: number }) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{created ? fullName(created.user) : ""} added</DialogTitle>
-            <DialogDescription>Share these details with them. The password is shown only once; they should change it after signing in.</DialogDescription>
+            <DialogDescription>The password is shown only once here. They should change it after signing in.</DialogDescription>
           </DialogHeader>
           {created && (
-            <div className="space-y-3">
+            <div className="min-w-0 space-y-3">
+              {created.emailRequested &&
+                (created.emailSent ? (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-success/30 bg-success/10 p-3 text-sm">
+                    <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                    <span>Sign-in details emailed to <span className="font-medium">{created.user.email}</span>.</span>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm">
+                    <MailWarning className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+                    <span>We couldn't send the email. Share the details below with them yourself.</span>
+                  </div>
+                ))}
               <CopyRow label="Email" value={created.user.email} />
               <CopyRow label="Temporary password" value={created.defaultPassword} mono />
-              <CopyRow label="Sign-in link" value={`${window.location.origin}/org/`} hint="Append your organisation slug (see Settings)" />
+              <CopyRow label="Sign-in link" value={created.loginUrl} />
             </div>
           )}
           <div className="flex justify-end">
@@ -277,7 +311,7 @@ export function EmployeesTab({ currentUserId }: { currentUserId: number }) {
 export function CopyRow({ label, value, mono, hint }: { label: string; value: string; mono?: boolean; hint?: string }) {
   const { toast } = useToast();
   return (
-    <div className="rounded-xl border border-border bg-muted/40 p-3">
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-muted/40 p-3">
       <p className="text-xs text-muted-foreground">{label}</p>
       <div className="mt-1 flex items-center gap-2">
         <code className={`min-w-0 flex-1 truncate text-sm ${mono ? "font-mono" : ""}`}>{value}</code>

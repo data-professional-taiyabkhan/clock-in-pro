@@ -2,11 +2,12 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
-import { ArrowRight, Check, Loader2 } from "lucide-react";
+import { ArrowRight, Check, Loader2, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AuthLayout } from "@/components/layout/auth-layout";
+import { EmailCodeForm } from "@/components/auth/email-code-form";
 import { toast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import type { SignupData } from "@shared/schema";
@@ -41,17 +42,27 @@ export default function SignupPage() {
   });
   const slug = watch("slug");
   const [plan, setPlan] = useState<"monthly" | "annual">("monthly");
+  const [pending, setPending] = useState<{ challenge: string; email: string; resendAfter: number } | null>(null);
+
+  /** Organisation and admin now exist: go and save a card (or straight in if Stripe is off). */
+  const finishSignup = async (result: any) => {
+    await queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+    if (result?.checkoutUrl) {
+      window.location.href = result.checkoutUrl;
+      return;
+    }
+    toast({ title: "Welcome to Clock-In Pro", description: "Your organisation is ready. Your first month is free." });
+    setLocation("/");
+  };
 
   const signupMutation = useMutation({
     mutationFn: async (data: SignupData) => apiRequest("/api/signup", { method: "POST", body: data }),
     onSuccess: async (result: any) => {
-      await queryClient.invalidateQueries({ queryKey: ["/api/user"] });
-      if (result?.checkoutUrl) {
-        window.location.href = result.checkoutUrl;
+      if (result?.verificationRequired && result.challenge) {
+        setPending({ challenge: result.challenge, email: result.email, resendAfter: result.resendAfter ?? 30 });
         return;
       }
-      toast({ title: "Welcome to Clock-In Pro", description: "Your organisation is ready. Your first month is free." });
-      setLocation("/");
+      await finishSignup(result);
     },
     onError: (error: Error) => {
       toast({ title: "Signup failed", description: error.message.replace(/^\d+:\s*/, ""), variant: "destructive" });
@@ -59,6 +70,24 @@ export default function SignupPage() {
   });
 
   const inputCls = "h-11 rounded-xl";
+
+  if (pending) {
+    return (
+      <AuthLayout icon={<MailCheck />} title="Check your inbox" subtitle="One quick step to confirm the email is yours.">
+        <EmailCodeForm
+          key={pending.challenge}
+          challenge={pending.challenge}
+          maskedEmail={pending.email}
+          verifyUrl="/api/signup/verify"
+          resendAfter={pending.resendAfter}
+          submitLabel="Verify and continue"
+          backLabel="Change details"
+          onVerified={finishSignup}
+          onBack={() => setPending(null)}
+        />
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout
@@ -146,11 +175,11 @@ export default function SignupPage() {
         <Button type="submit" className="brand-gradient h-11 w-full rounded-xl text-white shadow-glow hover:opacity-95" disabled={signupMutation.isPending}>
           {signupMutation.isPending ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin" /> Creating your organisation…
+              <Loader2 className="h-4 w-4 animate-spin" /> Sending your code…
             </>
           ) : (
             <>
-              Continue to add a card <ArrowRight className="h-4 w-4" />
+              Continue <ArrowRight className="h-4 w-4" />
             </>
           )}
         </Button>

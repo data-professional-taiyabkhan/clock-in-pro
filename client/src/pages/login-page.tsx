@@ -3,30 +3,61 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AuthLayout } from "@/components/layout/auth-layout";
+import { EmailCodeForm } from "@/components/auth/email-code-form";
 import { loginSchema, type LoginData } from "@shared/schema";
 import { login } from "@/lib/api";
 
 export default function LoginPage() {
   const [, setLocation] = useLocation();
   const [error, setError] = useState("");
+  const [pending, setPending] = useState<{ challenge: string; email: string; resendAfter: number } | null>(null);
   const queryClient = useQueryClient();
 
   const form = useForm<LoginData>({ resolver: zodResolver(loginSchema), defaultValues: { email: "", password: "" } });
 
+  const signedIn = (user: unknown) => {
+    queryClient.setQueryData(["/api/user"], user);
+    setLocation("/");
+  };
+
   const loginMutation = useMutation({
     mutationFn: async (data: LoginData) => login(data.email, data.password),
-    onSuccess: (user) => {
-      queryClient.setQueryData(["/api/user"], user);
-      setLocation("/");
+    onSuccess: (result) => {
+      if (result?.requiresCode && result.challenge) {
+        setPending({ challenge: result.challenge, email: result.email, resendAfter: result.resendAfter ?? 30 });
+        return;
+      }
+      signedIn(result);
     },
     onError: (err: Error) => setError(err.message.replace(/^\d+:\s*/, "")),
   });
+
+  if (pending) {
+    return (
+      <AuthLayout icon={<ShieldCheck />} title="Check your inbox" subtitle="For your security, admin sign-ins are confirmed by email.">
+        <EmailCodeForm
+          key={pending.challenge}
+          challenge={pending.challenge}
+          maskedEmail={pending.email}
+          verifyUrl="/api/login/verify"
+          resendAfter={pending.resendAfter}
+          submitLabel="Sign in"
+          backLabel="Back"
+          onVerified={signedIn}
+          onBack={() => {
+            setPending(null);
+            form.setValue("password", "");
+          }}
+        />
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout

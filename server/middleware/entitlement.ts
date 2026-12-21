@@ -8,8 +8,9 @@ import { isEntitled } from "../lib/billing";
  */
 export async function requireActiveSubscription(req: Request, res: Response, next: NextFunction) {
   const exemptPrefixes = [
-    "/api/login",
-    "/api/signup",
+    "/api/login", // also /api/login/verify
+    "/api/signup", // also /api/signup/verify
+    "/api/auth/", // resend email code
     "/api/logout",
     "/api/user",
     "/api/organization",

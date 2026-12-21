@@ -8,6 +8,7 @@ import {
   boolean,
   json,
   real,
+  index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
@@ -253,6 +254,28 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
   usedAt: timestamp("used_at"),
   createdAt: timestamp("created_at").defaultNow(),
 });
+
+// ──────────────────────────────────────────────
+// Email one-time codes — signup email verification and admin sign-in codes.
+// The browser only ever holds the opaque `token`; the 6-digit code is stored as an HMAC.
+// ──────────────────────────────────────────────
+export const emailCodes = pgTable("email_codes", {
+  id: serial("id").primaryKey(),
+  token: varchar("token").unique().notNull(),
+  purpose: varchar("purpose").notNull(), // "signup" | "login"
+  email: varchar("email").notNull(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+  codeHash: varchar("code_hash").notNull(),
+  payload: json("payload"), // pending signup details (password already bcrypt-hashed)
+  attempts: integer("attempts").notNull().default(0),
+  sendCount: integer("send_count").notNull().default(1),
+  lastSentAt: timestamp("last_sent_at").defaultNow(),
+  expiresAt: timestamp("expires_at").notNull(),
+  consumedAt: timestamp("consumed_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  emailPurposeIdx: index("email_codes_email_purpose_idx").on(table.email, table.purpose, table.createdAt),
+}));
 
 // ──────────────────────────────────────────────
 // Shift templates (weekly contracts) — one row per employee per weekday
@@ -563,6 +586,15 @@ export const consentSchema = z.object({
   policyVersion: z.string().min(1),
 });
 
+// Email one-time code schemas
+export const verifyEmailCodeSchema = z.object({
+  challenge: z.string().min(16).max(128),
+  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code from your email"),
+});
+export const resendEmailCodeSchema = z.object({
+  challenge: z.string().min(16).max(128),
+});
+
 // ══════════════════════════════════════════════
 // TYPE EXPORTS
 // ══════════════════════════════════════════════
@@ -596,6 +628,7 @@ export type SetupPinData = z.infer<typeof setupPinSchema>;
 export type VerifyPinData = z.infer<typeof verifyPinSchema>;
 export type ConsentData = z.infer<typeof consentSchema>;
 export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;
+export type EmailCode = typeof emailCodes.$inferSelect;
 // ══════════════════════════════════════════════
 // SCHEDULING SCHEMAS
 // ══════════════════════════════════════════════

@@ -4,12 +4,16 @@ import { storage } from "../storage";
 import { sendPasswordResetEmail } from "../lib/email";
 import { db } from "../db";
 import { passwordResetTokens, users } from "@shared/schema";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, gte, isNull, sql } from "drizzle-orm";
 import crypto from "crypto";
+import { createRateLimitMiddleware } from "../lib/rate-limiter";
+
+/** At most this many reset emails per account per hour, so nobody can flood someone's inbox. */
+const MAX_RESET_EMAILS_PER_HOUR = 5;
 
 export function registerPasswordRoutes(app: Express) {
     // ── Forgot password ──
-    app.post("/api/password/forgot", async (req: Request, res: Response) => {
+    app.post("/api/password/forgot", createRateLimitMiddleware("passwordReset"), async (req: Request, res: Response) => {
         try {
             const { email } = req.body;
             if (!email) {
@@ -23,7 +27,16 @@ export function registerPasswordRoutes(app: Express) {
             (async () => {
                 try {
                     const user = await storage.getUserByEmail(email);
-                    if (!user) return;
+                    if (!user || !user.isActive) return;
+
+                    const recent = await db
+                        .select({ id: passwordResetTokens.id })
+                        .from(passwordResetTokens)
+                        .where(and(eq(passwordResetTokens.userId, user.id), gte(passwordResetTokens.createdAt, new Date(Date.now() - 60 * 60 * 1000))));
+                    if (recent.length >= MAX_RESET_EMAILS_PER_HOUR) {
+                        console.warn(`[password/forgot] reset email cap reached for user ${user.id}`);
+                        return;
+                    }
 
                     // Generate secure token
                     const token = crypto.randomBytes(32).toString("hex");
@@ -95,8 +108,23 @@ export function registerPasswordRoutes(app: Express) {
                 .set({ usedAt: new Date() })
                 .where(eq(passwordResetTokens.id, resetToken.id));
 
+            // Sign the account out everywhere: whoever had the old password loses their session too
+            try {
+                await db.execute(sql`DELETE FROM user_sessions WHERE (sess->>'userId')::int = ${resetToken.userId}`);
+            } catch (sessionError) {
+                console.error("[password/reset] could not clear sessions:", sessionError);
+            }
+
+            // Staff sign in on their organisation's page; admins on the main sign-in page
+            const user = await storage.getUser(resetToken.userId);
+            let signInPath = "/login";
+            if (user && user.role !== "admin" && user.organizationId) {
+                const org = await storage.getOrganization(user.organizationId);
+                if (org?.slug) signInPath = `/org/${org.slug}`;
+            }
+
             console.log(`Password reset successful for user ${resetToken.userId}`);
-            res.json({ message: "Password has been reset successfully. You can now log in." });
+            res.json({ message: "Password has been reset successfully. You can now log in.", signInPath });
         } catch (error) {
             console.error("Reset password error:", error);
             res.status(500).json({ message: "Failed to reset password" });

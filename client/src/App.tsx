@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Route, Switch } from "wouter";
+import { Redirect, Route, Switch } from "wouter";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
@@ -76,6 +76,10 @@ function Router() {
           </Route>
           <Route path="/login">
             <SubscriptionGate>{user.role === "admin" ? <AdminDashboard /> : <EmployeeDashboard />}</SubscriptionGate>
+          </Route>
+          {/* Already signed in: send them to their dashboard rather than a "page not found" */}
+          <Route path="/signup">
+            <Redirect to="/" />
           </Route>
         </>
       )}

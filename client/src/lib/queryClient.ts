@@ -1,9 +1,29 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
+/** Thrown for non-2xx responses. `message` reads "400: Human readable text"; `data` is the parsed JSON body. */
+export class ApiError extends Error {
+  status: number;
+  data: any;
+  constructor(status: number, message: string, data: any) {
+    super(`${status}: ${message}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data;
+  }
+}
+
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
     const text = (await res.text()) || res.statusText;
-    throw new Error(`${res.status}: ${text}`);
+    let data: any = null;
+    let message = text;
+    try {
+      data = JSON.parse(text);
+      if (data && typeof data.message === "string") message = data.message;
+    } catch {
+      // Not JSON: keep the raw text
+    }
+    throw new ApiError(res.status, message, data);
   }
 }
 

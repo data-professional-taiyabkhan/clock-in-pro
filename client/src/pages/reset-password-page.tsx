@@ -19,9 +19,12 @@ export default function ResetPasswordPage() {
 
   const resetMutation = useMutation({
     mutationFn: async (data: { token: string; newPassword: string }) => apiRequest("/api/password/reset", { method: "POST", body: data }),
-    onSuccess: () => {
+    onSuccess: (result: any) => {
       setSuccess(true);
-      setTimeout(() => setLocation("/login"), 2500);
+      // Staff go back to their organisation's sign-in page, admins to the main one
+      const path = typeof result?.signInPath === "string" ? result.signInPath : "";
+      const next = path.startsWith("/") && !path.startsWith("//") ? path : "/login";
+      setTimeout(() => setLocation(next), 2500);
     },
     onError: (err: Error) => setError(err.message.replace(/^\d+:\s*/, "") || "Failed to reset password"),
   });

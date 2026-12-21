@@ -1,9 +1,9 @@
 {
-  "name": "Attendance Management System",
-  "short_name": "Attendance",
-  "description": "Employee attendance tracking with face recognition",
+  "name": "Clock-In Pro",
+  "short_name": "Clock-In Pro",
+  "description": "Face-verified, geofenced clock-in with rotas and lateness tracking.",
   "theme_color": "#4F46E5",
-  "background_color": "#ffffff",
+  "background_color": "#0b0b12",
   "display": "standalone",
   "orientation": "portrait",
   "scope": "/",
@@ -34,17 +34,5 @@
       "purpose": "maskable"
     }
   ],
-  "categories": ["productivity", "business"],
-  "shortcuts": [
-    {
-      "name": "Check In",
-      "url": "/check-in",
-      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Dashboard",
-      "url": "/dashboard",
-      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
-    }
-  ]
+  "categories": ["productivity", "business"]
 }

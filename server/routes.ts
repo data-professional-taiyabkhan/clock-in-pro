@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { requireAuth, requireAdmin, hashPassword, comparePasswords } from "./auth";
 import { storage } from "./storage";
-import { insertAttendanceRecordSchema, insertLocationSchema, loginSchema, registerSchema, insertOrganizationSchema, setupPinSchema, verifyPinSchema, signupSchema, organizationBrandingSchema, organizationSettingsSchema, users, employeeInvitations, locations, employeeLocations } from "@shared/schema";
+import { insertAttendanceRecordSchema, insertLocationSchema, loginSchema, registerSchema, insertOrganizationSchema, setupPinSchema, verifyPinSchema, signupSchema, organizationBrandingSchema, organizationSettingsSchema, verifyEmailCodeSchema, resendEmailCodeSchema, users, employeeInvitations, locations, employeeLocations } from "@shared/schema";
 import type { User, Organization } from "@shared/schema";
 import { z } from "zod";
 import { desc, eq, and } from "drizzle-orm";
@@ -10,10 +10,20 @@ import { db } from "./db";
 import crypto from "crypto";
 import { format, differenceInMinutes, differenceInSeconds, startOfWeek, endOfWeek, startOfMonth, endOfMonth, subMonths } from "date-fns";
 import { AuditLogger } from "./lib/audit-logger";
-import { createRateLimitMiddleware, createAuthRateLimitMiddleware } from "./lib/rate-limiter";
+import { RateLimiter, createRateLimitMiddleware, createAuthRateLimitMiddleware } from "./lib/rate-limiter";
 import { DeviceFingerprinting } from "./lib/device-fingerprinting";
 import { AnomalyDetection } from "./lib/anomaly-detection";
-import { sendInvitationEmail } from "./lib/email";
+import { sendInvitationEmail, sendSignupCodeEmail, sendLoginCodeEmail, sendEmployeeWelcomeEmail, type SendResult } from "./lib/email";
+import {
+  CODE_TTL_MINUTES,
+  RESEND_COOLDOWN_SECONDS,
+  countRecentCodes,
+  createEmailCode,
+  logCodeForDevelopment,
+  maskEmail,
+  rotateEmailCode,
+  verifyEmailCode,
+} from "./lib/email-codes";
 
 // Face recognition & image storage (local implementations)
 import { uploadFaceImage, getSignedFaceImageUrl, downloadFaceImageAsBase64 } from "./lib/face-image-storage";
@@ -66,6 +76,32 @@ function toSafeUser(user: User) {
   };
 }
 
+/** Signup details held in email_codes.payload until the emailed code is confirmed. */
+type PendingSignup = {
+  orgName: string;
+  slug: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  passwordHash: string;
+  plan: "monthly" | "annual";
+};
+
+/** True when the email went out. Locally, without a Resend key, codes are printed to the server console instead. */
+function emailWentOut(result: SendResult): boolean {
+  if (result.ok) return true;
+  return Boolean(result.skipped) && process.env.NODE_ENV !== "production";
+}
+
+/** Seconds until this IP may try to sign in again, or null. Only failed attempts count towards the block. */
+function signInRetryAfter(ip: string | undefined): number | null {
+  const status = RateLimiter.getStatus("signIn", undefined, ip);
+  if (status?.blockUntil && Date.now() < status.blockUntil) {
+    return Math.ceil((status.blockUntil - Date.now()) / 1000);
+  }
+  return null;
+}
+
 // NOTE: Python helpers removed — face recognition uses face-api.js descriptors
 
 // Simple distance calculation for location verification
@@ -112,48 +148,132 @@ export function registerRoutes(app: Express): Server {
     res.json({ status: "ok", uptime: process.uptime(), timestamp: new Date().toISOString() });
   });
 
-  // Authentication routes
+  // ── Sign-in, step 1: email + password. Staff are signed in straight away;
+  //    admins are emailed a 6-digit code and finish at /api/login/verify. ──
   app.post("/api/login", async (req, res) => {
     try {
       // SECURITY: never log req.body here — it contains plaintext credentials.
-      console.log("Login attempt:", { email: req.body?.email, hasOrg: !!req.body?.organizationId });
+      const retryAfter = signInRetryAfter(req.ip);
+      if (retryAfter) {
+        return res.status(429).json({ message: "Too many failed sign-in attempts. Please try again later.", retryAfter });
+      }
 
-      const { email, password, organizationId } = req.body;
-      console.log("Parsed credentials:", { email, password: password ? "***" : "missing", organizationId });
+      const email = String(req.body?.email ?? "").trim().toLowerCase();
+      const password = String(req.body?.password ?? "");
+      const rawOrgId = req.body?.organizationId;
+      const organizationId = rawOrgId === undefined || rawOrgId === null || rawOrgId === "" ? undefined : Number(rawOrgId);
+      if (!email || !password) {
+        return res.status(400).json({ message: "Enter your email and password" });
+      }
+      if (organizationId !== undefined && !Number.isInteger(organizationId)) {
+        return res.status(400).json({ message: "Invalid organisation" });
+      }
 
-      // Get user by email and organization ID for organization-specific authentication
       const user = await storage.getUserByEmail(email, organizationId);
-      console.log("User found:", user ? `${user.email} (active: ${user.isActive}, org: ${user.organizationId})` : "none");
-
-      if (!user) {
-        return res.status(401).json({ message: "Invalid email or password, or user not found in this organization" });
+      const passwordOk = user ? await comparePasswords(password, user.password) : false;
+      if (!user || !passwordOk || (organizationId !== undefined && user.organizationId !== organizationId)) {
+        await RateLimiter.checkLimit("signIn", undefined, req.ip); // count the failure
+        console.log("Login failed for", email);
+        return res.status(401).json({ message: "Incorrect email or password" });
       }
-
-      // Check if user belongs to the correct organization
-      if (organizationId && user.organizationId !== organizationId) {
-        return res.status(401).json({ message: "User does not belong to this organization" });
-      }
-
       if (!user.isActive) {
-        return res.status(401).json({ message: "Account is inactive" });
+        return res.status(401).json({ message: "This account has been deactivated. Please contact your administrator." });
       }
 
-      const isPasswordValid = await comparePasswords(password, user.password);
-
-
-      if (!isPasswordValid) {
-        return res.status(401).json({ message: "Invalid email or password" });
+      if (user.role === "admin") {
+        const codeEmail = user.email.trim().toLowerCase();
+        if ((await countRecentCodes(codeEmail, "login", 15)) >= 6) {
+          return res.status(429).json({ message: "Too many sign-in codes requested. Please wait 15 minutes and try again." });
+        }
+        const org = user.organizationId ? await storage.getOrganization(user.organizationId) : undefined;
+        const { row, code } = await createEmailCode({ purpose: "login", email: codeEmail, userId: user.id });
+        logCodeForDevelopment("login", codeEmail, code);
+        const sent = await sendLoginCodeEmail({
+          to: user.email,
+          firstName: user.firstName || "there",
+          organisationName: org?.name,
+          code,
+          expiresMinutes: CODE_TTL_MINUTES,
+        });
+        if (!emailWentOut(sent)) {
+          return res.status(502).json({ message: "We couldn't send your sign-in code. Please try again in a minute." });
+        }
+        return res.json({ requiresCode: true, challenge: row.token, email: maskEmail(codeEmail), resendAfter: RESEND_COOLDOWN_SECONDS });
       }
 
-      // Set session
       (req.session as any).userId = user.id;
-      console.log("Session set for user:", user.id);
-
-      // Return user without password
       res.json(toSafeUser(user));
     } catch (error) {
       console.error("Login error:", error);
-      res.status(400).json({ message: "Login failed" });
+      res.status(500).json({ message: "Sign-in failed. Please try again." });
+    }
+  });
+
+  // ── Sign-in, step 2 (admins): the 6-digit code from their inbox. ──
+  app.post("/api/login/verify", createRateLimitMiddleware("emailCode"), async (req, res) => {
+    try {
+      const { challenge, code } = verifyEmailCodeSchema.parse(req.body ?? {});
+      const check = await verifyEmailCode(challenge, code, "login");
+      if (!check.ok) return res.status(check.status).json({ message: check.message });
+
+      const user = check.row.userId ? await storage.getUser(check.row.userId) : undefined;
+      if (!user || !user.isActive) {
+        return res.status(401).json({ message: "This account is no longer active." });
+      }
+      (req.session as any).userId = user.id;
+      res.json(toSafeUser(user));
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: error.errors[0]?.message || "Enter the 6-digit code from your email" });
+      }
+      console.error("Login verify error:", error);
+      res.status(500).json({ message: "Sign-in failed. Please try again." });
+    }
+  });
+
+  // ── "Send a new code" for both signup and admin sign-in. ──
+  app.post("/api/auth/resend-code", createRateLimitMiddleware("emailCode"), async (req, res) => {
+    try {
+      const { challenge } = resendEmailCodeSchema.parse(req.body ?? {});
+      const rotated = await rotateEmailCode(challenge);
+      if (!rotated.ok) {
+        return res.status(rotated.status).json({ message: rotated.message, retryAfter: rotated.retryAfter });
+      }
+      const { row, code } = rotated;
+
+      let sent: SendResult;
+      if (row.purpose === "signup") {
+        const pending = row.payload as PendingSignup | null;
+        if (!pending?.email) return res.status(400).json({ message: "This signup has expired. Please start again." });
+        logCodeForDevelopment("signup", row.email, code);
+        sent = await sendSignupCodeEmail({
+          to: row.email,
+          firstName: pending.firstName,
+          organisationName: pending.orgName,
+          code,
+          expiresMinutes: CODE_TTL_MINUTES,
+        });
+      } else {
+        const user = row.userId ? await storage.getUser(row.userId) : undefined;
+        if (!user || !user.isActive) return res.status(400).json({ message: "This sign-in has expired. Please start again." });
+        const org = user.organizationId ? await storage.getOrganization(user.organizationId) : undefined;
+        logCodeForDevelopment("login", row.email, code);
+        sent = await sendLoginCodeEmail({
+          to: user.email,
+          firstName: user.firstName || "there",
+          organisationName: org?.name,
+          code,
+          expiresMinutes: CODE_TTL_MINUTES,
+        });
+      }
+      if (!emailWentOut(sent)) {
+        return res.status(502).json({ message: "We couldn't send a new code. Please try again in a minute." });
+      }
+      res.json({ ok: true, email: maskEmail(row.email), resendAfter: RESEND_COOLDOWN_SECONDS });
+    } catch (error) {
+      if (error instanceof z.ZodError) return res.status(400).json({ message: "This verification has expired. Please start again." });
+      console.error("Resend code error:", error);
+      res.status(500).json({ message: "Couldn't send a new code. Please try again." });
     }
   });
 
@@ -201,50 +321,94 @@ export function registerRoutes(app: Express): Server {
     }
   });
 
-  // ── Public signup: create organisation + admin + trial ──
-  app.post("/api/signup", async (req, res) => {
+  // ── Public signup, step 1: check the details and email a 6-digit code.
+  //    Nothing is created until the code is confirmed at /api/signup/verify. ──
+  app.post("/api/signup", createRateLimitMiddleware("signup"), async (req, res) => {
     try {
       const data = signupSchema.parse(req.body);
+      const email = data.email.trim().toLowerCase();
+      const slug = data.slug.trim().toLowerCase();
 
-      // Check slug uniqueness
-      const existingOrg = await storage.getOrganizationBySlug(data.slug);
-      if (existingOrg) {
-        return res.status(400).json({ message: "Organisation slug already taken" });
+      if (await storage.getOrganizationBySlug(slug)) {
+        return res.status(400).json({ message: "That organisation link is already taken. Please choose another." });
+      }
+      if (await storage.getUserByEmail(email)) {
+        return res.status(400).json({ message: "An account with this email already exists. Sign in instead." });
+      }
+      if ((await countRecentCodes(email, "signup", 60)) >= 5) {
+        return res.status(429).json({ message: "Too many codes have been sent to this address. Please try again in an hour." });
       }
 
-      // Check email uniqueness (global — admin emails should be unique)
-      const existingUser = await storage.getUserByEmail(data.email);
-      if (existingUser) {
-        return res.status(400).json({ message: "An account with this email already exists" });
+      const pending: PendingSignup = {
+        orgName: data.orgName.trim(),
+        slug,
+        email,
+        firstName: data.firstName.trim(),
+        lastName: data.lastName.trim(),
+        passwordHash: await hashPassword(data.password),
+        plan: data.plan ?? "monthly",
+      };
+      const { row, code } = await createEmailCode({ purpose: "signup", email, payload: pending });
+      logCodeForDevelopment("signup", email, code);
+      const sent = await sendSignupCodeEmail({
+        to: email,
+        firstName: pending.firstName,
+        organisationName: pending.orgName,
+        code,
+        expiresMinutes: CODE_TTL_MINUTES,
+      });
+      if (!emailWentOut(sent)) {
+        return res.status(502).json({ message: "We couldn't send the verification email. Check the address and try again." });
       }
 
-      // Create organisation with a 30-day free month
+      res.json({ verificationRequired: true, challenge: row.token, email: maskEmail(email), resendAfter: RESEND_COOLDOWN_SECONDS });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: error.errors[0]?.message || "Invalid signup data", errors: error.errors });
+      }
+      console.error("Signup error:", error);
+      res.status(500).json({ message: "Signup failed. Please try again." });
+    }
+  });
+
+  // ── Public signup, step 2: the right code creates the organisation, the admin and the free month,
+  //    then hands over to Stripe Checkout to save a card. ──
+  app.post("/api/signup/verify", createRateLimitMiddleware("emailCode"), async (req, res) => {
+    try {
+      const { challenge, code } = verifyEmailCodeSchema.parse(req.body ?? {});
+      const check = await verifyEmailCode(challenge, code, "signup");
+      if (!check.ok) return res.status(check.status).json({ message: check.message });
+
+      const pending = check.row.payload as PendingSignup | null;
+      if (!pending?.email || !pending.slug || !pending.passwordHash) {
+        return res.status(400).json({ message: "This signup has expired. Please start again." });
+      }
+      // The link or email may have been taken while the code was in the inbox
+      if (await storage.getOrganizationBySlug(pending.slug)) {
+        return res.status(409).json({ message: "That organisation link was taken in the meantime. Please start again with another." });
+      }
+      if (await storage.getUserByEmail(pending.email)) {
+        return res.status(409).json({ message: "An account with this email already exists. Sign in instead." });
+      }
+
       const trialEnd = new Date();
       trialEnd.setDate(trialEnd.getDate() + TRIAL_DAYS);
-
       const org = await storage.createOrganization({
-        name: data.orgName,
-        slug: data.slug,
+        name: pending.orgName,
+        slug: pending.slug,
         isActive: true,
         trialEndsAt: trialEnd,
       });
-
-      // Create admin user
-      const hashedPassword = await hashPassword(data.password);
       const adminUser = await storage.createUser({
-        email: data.email,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        password: hashedPassword,
+        email: pending.email,
+        firstName: pending.firstName,
+        lastName: pending.lastName,
+        password: pending.passwordHash, // hashed in step 1
         role: "admin",
         organizationId: org.id,
         isActive: true,
       });
-
-      // Link admin to organisation
       await storage.updateOrganization(org.id, { adminId: adminUser.id });
-
-      // Auto-login
       (req.session as any).userId = adminUser.id;
 
       // Collect a card now so billing starts automatically on day 31.
@@ -252,7 +416,7 @@ export function registerRoutes(app: Express): Server {
       let checkoutUrl: string | null = null;
       try {
         const baseUrl = process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
-        checkoutUrl = await createCheckoutSession({ org, admin: adminUser, plan: data.plan ?? "monthly", baseUrl });
+        checkoutUrl = await createCheckoutSession({ org, admin: adminUser, plan: pending.plan ?? "monthly", baseUrl });
       } catch (billingError) {
         console.error("Signup checkout session failed (continuing without card):", billingError);
       }
@@ -263,11 +427,11 @@ export function registerRoutes(app: Express): Server {
         checkoutUrl,
       });
     } catch (error) {
-      console.error("Signup error:", error);
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: "Invalid signup data", errors: error.errors });
+        return res.status(400).json({ message: error.errors[0]?.message || "Enter the 6-digit code from your email" });
       }
-      res.status(500).json({ message: "Signup failed" });
+      console.error("Signup verify error:", error);
+      res.status(500).json({ message: "Signup failed. Please try again." });
     }
   });
 
@@ -1919,46 +2083,70 @@ export function registerRoutes(app: Express): Server {
         return res.status(403).json({ message: "Manager access required" });
       }
 
-      const { firstName, lastName, email, role } = req.body;
-
-      // Validate required fields
-      if (!firstName || !lastName || !email) {
-        return res.status(400).json({ message: "First name, last name, and email are required" });
+      const parsed = z
+        .object({
+          firstName: z.string().trim().min(1, "First name is required"),
+          lastName: z.string().trim().min(1, "Last name is required"),
+          email: z.string().trim().email("Enter a valid email address"),
+          role: z.enum(["employee", "admin"]).optional(),
+          sendEmail: z.boolean().optional(),
+        })
+        .safeParse(req.body ?? {});
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message || "First name, last name and email are required" });
       }
-
-      if (role && !["employee", "admin"].includes(role)) {
-        return res.status(400).json({ message: "Role must be employee or admin" });
-      }
+      const { firstName, lastName, role = "employee", sendEmail = true } = parsed.data;
+      const email = parsed.data.email.toLowerCase();
+      const organizationId = req.user!.organizationId!;
 
       // Check if user already exists in this organization
-      const existingUser = await storage.getUserByEmail(email, req.user!.organizationId!);
+      const existingUser = await storage.getUserByEmail(email, organizationId);
       if (existingUser) {
-        return res.status(400).json({ message: "User with this email already exists in this organization" });
+        return res.status(400).json({ message: "Someone with this email is already in your organisation" });
       }
 
-      // One-time temporary password, shown to the admin once; the employee should change it after signing in
+      // One-time temporary password: emailed to the employee (if chosen) and shown to the admin once.
       const defaultPassword = generateTempPassword();
       const hashedPassword = await hashPassword(defaultPassword);
 
-      // Create the employee directly with organization ID
       const newUser = await storage.createUser({
         firstName,
         lastName,
         email,
         password: hashedPassword,
-        role: role || "employee",
-        organizationId: req.user!.organizationId!, // Assign to same organization as the creating user
+        role,
+        organizationId,
         isActive: true,
         faceImageUrl: null,
         faceEmbedding: null
       });
 
-      if ((role || "employee") === "employee") syncBillingQuantity(req.user!.organizationId!).catch(console.error);
+      if (role === "employee") syncBillingQuantity(organizationId).catch(console.error);
+
+      // Staff sign in on the organisation's own page; admins use the main sign-in page.
+      const org = await storage.getOrganization(organizationId);
+      const baseUrl = process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
+      const loginUrl = role === "employee" && org ? `${baseUrl}/org/${org.slug}` : `${baseUrl}/login`;
+
+      let emailSent = false;
+      if (sendEmail) {
+        const sent = await sendEmployeeWelcomeEmail({
+          to: email,
+          firstName,
+          organisationName: org?.name ?? "Your organisation",
+          adminName: [req.user!.firstName, req.user!.lastName].filter(Boolean).join(" ") || "Your administrator",
+          tempPassword: defaultPassword,
+          loginUrl,
+        });
+        emailSent = sent.ok;
+      }
 
       res.json({
         message: "Employee created successfully",
         user: toSafeUser(newUser),
         defaultPassword,
+        loginUrl,
+        emailSent,
         note: "Employee can change password after first login"
       });
     } catch (error) {

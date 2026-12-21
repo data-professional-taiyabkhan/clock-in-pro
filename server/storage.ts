@@ -257,7 +257,9 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getUserByEmail(email: string, organizationId?: number): Promise<User | undefined> {
-    const conditions = [eq(users.email, email)];
+    // Case-insensitive: "Jane@Company.com" and "jane@company.com" are the same person
+    const normalized = String(email ?? "").trim().toLowerCase();
+    const conditions = [sql`lower(${users.email}) = ${normalized}`];
     if (organizationId !== undefined) {
       conditions.push(eq(users.organizationId, organizationId));
     }

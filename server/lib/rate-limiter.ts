@@ -57,7 +57,50 @@ const RATE_LIMITS = {
     maxAttempts: 100,
     blockDurationMs: 60 * 60 * 1000, // 1 hour
     skipSuccessfulRequests: true
+  },
+
+  // Failed password sign-ins: 20 per 15 minutes per IP (only failures are counted, see /api/login)
+  signIn: {
+    windowMs: 15 * 60 * 1000,
+    maxAttempts: 20,
+    blockDurationMs: 15 * 60 * 1000,
+    skipSuccessfulRequests: false
+  },
+
+  // New organisation signups: 10 per 15 minutes per IP
+  signup: {
+    windowMs: 15 * 60 * 1000,
+    maxAttempts: 10,
+    blockDurationMs: 30 * 60 * 1000,
+    skipSuccessfulRequests: false
+  },
+
+  // "Forgot password" requests: 5 per 15 minutes per IP
+  passwordReset: {
+    windowMs: 15 * 60 * 1000,
+    maxAttempts: 5,
+    blockDurationMs: 30 * 60 * 1000,
+    skipSuccessfulRequests: false
+  },
+
+  // Email code checks and resends: 15 per 15 minutes per IP (on top of the 5-tries-per-code lock)
+  emailCode: {
+    windowMs: 15 * 60 * 1000,
+    maxAttempts: 15,
+    blockDurationMs: 30 * 60 * 1000,
+    skipSuccessfulRequests: false
   }
+};
+
+const RATE_LIMIT_LABELS: Record<string, string> = {
+  faceVerification: "face verification",
+  pinVerification: "PIN",
+  pinSetup: "PIN setup",
+  general: "request",
+  signIn: "sign-in",
+  signup: "signup",
+  passwordReset: "password reset",
+  emailCode: "code",
 };
 
 export class RateLimiter {
@@ -257,7 +300,7 @@ export function createRateLimitMiddleware(type: keyof typeof RATE_LIMITS) {
         
         return res.status(429).json({
           error: 'Rate limit exceeded',
-          message: `Too many ${type} attempts. Please try again later.`,
+          message: `Too many ${RATE_LIMIT_LABELS[type] ?? type} attempts. Please try again later.`,
           remaining: result.remaining,
           resetTime: new Date(result.resetTime).toISOString(),
           blockUntil,
