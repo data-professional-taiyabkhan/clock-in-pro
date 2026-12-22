@@ -8,7 +8,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["Inter", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
+        sans: ['"Instrument Sans Variable"', "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"],
+        brand: ['"Big Shoulders Display Variable"', '"Arial Narrow"', "ui-sans-serif", "sans-serif"],
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -31,27 +32,9 @@ export default {
         border: token("border"),
         input: token("input"),
         ring: token("ring"),
-        brand: { from: token("brand-from"), to: token("brand-to") },
-        chart: {
-          "1": token("chart-1"),
-          "2": token("chart-2"),
-          "3": token("chart-3"),
-          "4": token("chart-4"),
-          "5": token("chart-5"),
-        },
-        sidebar: {
-          DEFAULT: token("sidebar-background"),
-          foreground: token("sidebar-foreground"),
-          primary: token("sidebar-primary"),
-          "primary-foreground": token("sidebar-primary-foreground"),
-          accent: token("sidebar-accent"),
-          "accent-foreground": token("sidebar-accent-foreground"),
-          border: token("sidebar-border"),
-          ring: token("sidebar-ring"),
-        },
-      },
-      boxShadow: {
-        glow: "0 10px 40px -10px hsl(var(--brand-from) / 0.45)",
+        fence: token("lp-fence"),
+        late: token("lp-late"),
+        paper: token("lp-paper"),
       },
       keyframes: {
         "accordion-down": { from: { height: "0" }, to: { height: "var(--radix-accordion-content-height)" } },

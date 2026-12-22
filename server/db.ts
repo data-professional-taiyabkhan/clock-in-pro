@@ -66,9 +66,8 @@ if (isNeonDatabase) {
     connectionTimeoutMillis: 30000, // Increased for Railway cross-region connection
     keepAlive: true,
     keepAliveInitialDelayMillis: 10000,
-    ssl: {
-      rejectUnauthorized: false // AWS RDS self-signed certificates
-    }
+    // A database on this machine has no TLS; hosted ones often use self-signed certificates
+    ssl: /@(localhost|127\.0\.0\.1)[:/]/.test(connectionString) ? false : { rejectUnauthorized: false },
   });
 
   pool.on('error', (err: any) => {

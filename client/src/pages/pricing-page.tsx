@@ -1,173 +1,74 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { ArrowRight, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { MarketingLayout, PageHero } from "@/components/layout/marketing-layout";
+import { MarketingLayout, Questions } from "@/components/layout/marketing-layout";
+import { PRICE, type Plan } from "@/lib/billing";
+import { count, pounds } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const MONTHLY = 3.5;
-const ANNUAL = 3.0;
-
-const included = [
-  "Face-verified and PIN clock-in",
-  "Geofenced sites, unlimited locations",
-  "Weekly contracts and one-off shifts",
-  "Lateness and no-show tracking with your own grace period",
-  "Branded employee login page",
-  "Timesheets and attendance reports",
-  "Consent records and biometric data deletion",
-  "Email support",
-];
-
-const faqs = [
-  {
-    q: "How does the free month work?",
-    a: "Your first 30 days are free with full access to everything. You add a card at signup so there is no interruption later, but you are charged nothing until day 31. Cancel before then and you pay nothing at all.",
-  },
-  {
-    q: "What counts as an active employee?",
-    a: "Anyone with the employee role whose account is active. Admin accounts are always free and never count towards your bill. Deactivate an employee and they stop being billed from that day.",
-  },
-  {
-    q: "What happens if I add or remove staff mid-month?",
-    a: "Your seat count syncs to Stripe automatically. New employees are prorated, so you only pay for the days they were active.",
-  },
-  {
-    q: "Can I cancel any time?",
-    a: "Yes. Cancel from the billing portal in your dashboard. Access continues until the end of the period you have paid for.",
-  },
-  {
-    q: "Is face verification mandatory?",
-    a: "No. Face verification is opt-in with recorded consent. Every employee can clock in with a secure PIN instead, and can delete their face data whenever they like.",
-  },
-  {
-    q: "Do you store photos of my staff?",
-    a: "Registration stores a numeric face descriptor, not a photo library. Matching runs in the browser and on your server. No images are sent to third-party face recognition services.",
-  },
+const QUESTIONS = [
+  { q: "What do I pay today?", a: "Nothing. You add a card when you sign up, and the first payment is taken after 30 days. Cancel before then and you pay nothing at all." },
+  { q: "Who counts?", a: "Anyone on your team who can clock in. Managers are free, however many you have. When someone leaves you stop their account, and they come off your bill that day." },
+  { q: "What if someone starts halfway through the month?", a: "You pay for the days they're there. Stripe works out the difference and puts it on your next bill." },
+  { q: "Do my staff have to use their face?", a: "No. Everyone chooses between a quick face check and a PIN, and can change their mind. The law expects a real choice, so we built it that way." },
+  { q: "What if someone hasn't got a smartphone?", a: "They can clock in with their PIN from any phone, tablet or computer that's at work and has a web browser, once they've signed in on it." },
+  { q: "Can I get out of it?", a: "Whenever you like, from Settings. It carries on to the end of what you've already paid for, then stops. There's no contract to see out." },
 ];
 
 export default function PricingPage() {
-  const [employees, setEmployees] = useState(10);
-  const monthly = (employees * MONTHLY).toFixed(2);
-  const annualPerMonth = (employees * ANNUAL).toFixed(2);
-  const saving = (employees * (MONTHLY - ANNUAL) * 12).toFixed(0);
+  const [people, setPeople] = useState(8);
+  const [plan, setPlan] = useState<Plan>("monthly");
+  const month = PRICE[plan] * people;
 
   return (
     <MarketingLayout>
-      <PageHero
-        eyebrow="Pricing"
-        title={
-          <>
-            Simple, <span className="brand-gradient-text">per-employee</span> pricing
-          </>
-        }
-        subtitle={
-          <>
-            First month free on every plan. Admin seats are <b className="text-foreground">always free</b>. No setup fees, no contracts.
-          </>
-        }
-      />
+      <section className="mx-auto max-w-6xl px-4 pb-16 pt-14 sm:px-6 lg:pt-20">
+        <h1 className="max-w-3xl text-balance font-brand text-[clamp(3.25rem,9vw,6rem)] font-extrabold leading-[0.9]">Pay for the people who clock in</h1>
+        <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">One price for each person, with everything included. Your first month is free, and so are managers.</p>
 
-      <section className="px-4 pb-20 sm:px-6">
-        <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-2">
-          <PlanCard
-            name="Monthly"
-            price={MONTHLY}
-            note="Billed monthly after your free month"
-            cta="Start free month"
-          />
-          <PlanCard
-            name="Annual"
-            price={ANNUAL}
-            note="Billed yearly after your free month"
-            cta="Start free month"
-            badge="Save 14%"
-            highlighted
-          />
-        </div>
-
-        <div className="surface mx-auto mt-6 max-w-4xl p-6 sm:p-8">
-          <p className="font-semibold">Every plan includes</p>
-          <ul className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-            {included.map((t) => (
-              <li key={t} className="flex items-start gap-2">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" /> {t}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      <section className="border-y border-border/60 bg-muted/30 px-4 py-16 sm:px-6">
-        <div className="mx-auto max-w-xl text-center">
-          <h2 className="text-2xl font-bold">Cost calculator</h2>
-          <p className="mt-2 text-muted-foreground">
-            Slide to see your cost for <b className="text-foreground">{employees}</b> active employee{employees !== 1 ? "s" : ""} after the free month.
-          </p>
-          <Slider value={[employees]} onValueChange={(v) => setEmployees(v[0])} min={1} max={300} step={1} className="my-8" />
-          <div className="grid grid-cols-2 gap-4">
-            <div className="surface p-6">
-              <p className="text-sm text-muted-foreground">Monthly plan</p>
-              <p className="mt-1 text-4xl font-extrabold tabular-nums">£{monthly}</p>
-              <p className="mt-1 text-xs text-muted-foreground">per month</p>
+        <div className="mt-14 grid items-center gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
+          <div>
+            <div role="radiogroup" aria-label="How to pay" className="inline-flex rounded-2xl bg-secondary p-1">
+              {(["monthly", "annual"] as const).map((p) => (
+                <button key={p} type="button" role="radio" aria-checked={plan === p} onClick={() => setPlan(p)} className={cn("h-11 rounded-xl px-5 text-[15px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", plan === p ? "bg-foreground text-background" : "text-muted-foreground")}>
+                  {p === "monthly" ? "Pay monthly" : "Pay yearly"}
+                </button>
+              ))}
             </div>
-            <div className="rounded-2xl border border-primary/40 bg-primary/5 p-6">
-              <p className="text-sm font-medium text-primary">Annual plan</p>
-              <p className="mt-1 text-4xl font-extrabold tabular-nums">£{annualPerMonth}</p>
-              <p className="mt-1 text-xs text-primary">per month · save £{saving} a year</p>
+            <p className="mt-7 text-lg font-semibold" id="people">How many of you clock in?</p>
+            <Slider aria-labelledby="people" className="mt-3 max-w-xl" min={1} max={60} step={1} value={[people]} onValueChange={([v]) => setPeople(v)} />
+            <p className="mt-4 font-brand text-[2.6rem] font-extrabold leading-none">{people === 60 ? "60 people or more" : count(people, "person", "people")}</p>
+            <p className="mt-2 max-w-md text-base leading-relaxed text-muted-foreground">{plan === "monthly" ? `${pounds(PRICE.monthly)} each, every month.` : `${pounds(PRICE.annual * 12)} each for the year, which is ${pounds(PRICE.annual)} a month.`}</p>
+          </div>
+
+          {/* A till receipt: what you'd pay, added up */}
+          <div className="relative mx-auto w-full max-w-sm">
+            <div className="rotate-[1.2deg] rounded-t-md bg-paper px-6 pb-8 pt-6 text-[#262257] shadow-[0_30px_60px_-30px_rgba(20,20,60,0.6)] [clip-path:polygon(0_0,100%_0,100%_calc(100%-9px),96%_100%,92%_calc(100%-9px),88%_100%,84%_calc(100%-9px),80%_100%,76%_calc(100%-9px),72%_100%,68%_calc(100%-9px),64%_100%,60%_calc(100%-9px),56%_100%,52%_calc(100%-9px),48%_100%,44%_calc(100%-9px),40%_100%,36%_calc(100%-9px),32%_100%,28%_calc(100%-9px),24%_100%,20%_calc(100%-9px),16%_100%,12%_calc(100%-9px),8%_100%,4%_calc(100%-9px),0_100%)]">
+              <p className="border-b-2 border-[#262257] pb-3 text-center font-brand text-3xl font-extrabold leading-none">Clock-In Pro</p>
+              <dl className="mt-4 space-y-2 text-base [&>div]:flex [&>div]:justify-between [&>div]:gap-4">
+                <div><dt>{count(people, "person", "people")} at {pounds(PRICE[plan])}</dt><dd className="tabular-nums">{pounds(month)}</dd></div>
+                <div><dt>Managers</dt><dd>Free</dd></div>
+                <div><dt>Sites</dt><dd>As many as you like</dd></div>
+                <div><dt>Your first month</dt><dd>Free</dd></div>
+              </dl>
+              <div className="mt-4 flex items-end justify-between border-t-2 border-[#262257] pt-3" aria-live="polite">
+                <span className="font-semibold">{plan === "monthly" ? "Each month" : "Each year"}</span>
+                <span className="font-brand text-[3.4rem] font-extrabold leading-[0.85] tabular-nums">{pounds(plan === "monthly" ? month : month * 12)}</span>
+              </div>
+              {plan === "annual" && <p className="mt-3 text-center text-[15px] font-semibold text-[#0B7A55]">{pounds((PRICE.monthly - PRICE.annual) * 12 * people)} less than paying monthly</p>}
             </div>
           </div>
         </div>
+        <Button asChild size="lg" className="mt-12"><Link href={plan === "annual" ? "/signup?plan=annual" : "/signup"}>Start your free month</Link></Button>
       </section>
 
-      <section className="px-4 py-20 sm:px-6">
-        <div className="mx-auto max-w-2xl">
-          <h2 className="text-center text-2xl font-bold">Frequently asked questions</h2>
-          <Accordion type="single" collapsible className="mt-8 space-y-2">
-            {faqs.map((f, i) => (
-              <AccordionItem key={i} value={`faq-${i}`} className="surface px-5">
-                <AccordionTrigger className="py-4 text-left hover:text-primary hover:no-underline">{f.q}</AccordionTrigger>
-                <AccordionContent className="pb-4 text-muted-foreground">{f.a}</AccordionContent>
-              </AccordionItem>
-            ))}
-          </Accordion>
-          <div className="mt-10 text-center">
-            <Button size="lg" asChild className="brand-gradient h-12 px-8 text-white shadow-glow hover:opacity-95">
-              <Link href="/signup">
-                Start your free month <ArrowRight className="h-5 w-5" />
-              </Link>
-            </Button>
-          </div>
+      <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+        <div className="grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]">
+          <h2 className="font-brand text-5xl font-extrabold leading-[0.95]">What people ask</h2>
+          <Questions items={QUESTIONS} />
         </div>
       </section>
     </MarketingLayout>
-  );
-}
-
-function PlanCard({ name, price, note, cta, badge, highlighted }: { name: string; price: number; note: string; cta: string; badge?: string; highlighted?: boolean }) {
-  return (
-    <div className={cn("relative rounded-2xl border p-7", highlighted ? "border-primary/50 bg-primary/5 shadow-glow" : "surface")}>
-      {badge && <span className="absolute -top-3 right-5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">{badge}</span>}
-      <p className={cn("text-sm font-semibold", highlighted ? "text-primary" : "text-muted-foreground")}>{name}</p>
-      <p className="mt-3 text-5xl font-extrabold tracking-tight">
-        £{price.toFixed(2)}
-        <span className="text-base font-medium text-muted-foreground"> / employee / month</span>
-      </p>
-      <p className="mt-2 text-sm text-muted-foreground">{note}</p>
-      <ul className="mt-5 space-y-2 text-sm">
-        {["First 30 days free", "Card required at signup, nothing charged until day 31", "Admin seats free", "Cancel anytime"].map((t) => (
-          <li key={t} className="flex items-center gap-2">
-            <Check className="h-4 w-4 text-success" /> {t}
-          </li>
-        ))}
-      </ul>
-      <Button asChild className={cn("mt-6 w-full", highlighted && "brand-gradient text-white hover:opacity-95")} variant={highlighted ? "default" : "outline"}>
-        <Link href="/signup">
-          {cta} <ArrowRight className="h-4 w-4" />
-        </Link>
-      </Button>
-    </div>
   );
 }

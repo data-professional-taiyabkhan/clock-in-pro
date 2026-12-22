@@ -1,7 +1,7 @@
 {
   "name": "Clock-In Pro",
   "short_name": "Clock-In Pro",
-  "description": "Face-verified, geofenced clock-in with rotas and lateness tracking.",
+  "description": "Clock in on your own phone, from inside your workplace.",
   "theme_color": "#2A2580",
   "background_color": "#0E1330",
   "display": "standalone",

@@ -55,46 +55,18 @@ export function registerBillingRoutes(app: Express) {
         return res.json({ received: true, message: "Already processed" });
       }
 
-      switch (event.type) {
-        case "checkout.session.completed": {
-          const session = event.data.object as any;
-          const orgId = parseInt(session.metadata?.organisationId || "0", 10) || undefined;
-          if (session.subscription) {
-            const sub = await stripe.subscriptions.retrieve(session.subscription as string);
-            await upsertSubscription(sub, orgId);
-          }
-          break;
+      // Events can arrive late or out of order, and a £0 trial invoice counts as "paid", so the event only says
+      // which subscription to look at. What it looks like now always comes from Stripe.
+      const subId = subscriptionOf(event);
+      if (subId) {
+        const sub = await stripe.subscriptions.retrieve(subId);
+        const about = (event.data.object as any).metadata?.organisationId;
+        const mirrored = await upsertSubscription(sub, about ? parseInt(about, 10) : undefined);
+        if (mirrored && event.type === "customer.subscription.trial_will_end" && !mirrored.cancelAtPeriodEnd) {
+          await notifyAdmins(mirrored.organisationId, "trial_ending", sub);
         }
-        case "customer.subscription.created":
-        case "customer.subscription.updated":
-        case "customer.subscription.paused":
-        case "customer.subscription.resumed": {
-          await upsertSubscription(event.data.object as any);
-          break;
-        }
-        case "customer.subscription.deleted": {
-          const sub = event.data.object as any;
-          await storage.updateSubscription(sub.id, { status: "canceled" });
-          break;
-        }
-        case "customer.subscription.trial_will_end": {
-          const sub = event.data.object as any;
-          const mirrored = await upsertSubscription(sub);
-          if (mirrored) await notifyAdmins(mirrored.organisationId, "trial_ending", sub);
-          break;
-        }
-        case "invoice.paid": {
-          const subId = invoiceSubscriptionId(event.data.object as any);
-          if (subId) await storage.updateSubscription(subId, { status: "active" });
-          break;
-        }
-        case "invoice.payment_failed": {
-          const subId = invoiceSubscriptionId(event.data.object as any);
-          if (subId) {
-            const updated = await storage.updateSubscription(subId, { status: "past_due" });
-            if (updated) await notifyAdmins(updated.organisationId, "payment_failed");
-          }
-          break;
+        if (mirrored && event.type === "invoice.payment_failed" && ((event.data.object as any).attempt_count ?? 1) === 1) {
+          await notifyAdmins(mirrored.organisationId, "payment_failed");
         }
       }
 
@@ -145,6 +117,15 @@ export function registerBillingRoutes(app: Express) {
       res.status(500).json({ message: "Failed to sync billing" });
     }
   });
+}
+
+/** The subscription an event is about, if any. */
+function subscriptionOf(event: { type: string; data: { object: unknown } }): string | null {
+  const o = event.data.object as any;
+  if (event.type.startsWith("customer.subscription.")) return o.id;
+  if (event.type === "checkout.session.completed") return typeof o.subscription === "string" ? o.subscription : o.subscription?.id ?? null;
+  if (event.type.startsWith("invoice.")) return invoiceSubscriptionId(o);
+  return null;
 }
 
 /** invoice.subscription moved under invoice.parent.subscription_details in newer API versions. */

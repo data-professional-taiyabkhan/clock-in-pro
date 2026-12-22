@@ -1,83 +1,45 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
-import { ArrowRight, CheckCircle, Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AuthLayout } from "@/components/layout/auth-layout";
+import { PasswordInput } from "@/components/ui/password-input";
+import { Field } from "@/components/app/kit";
+import { Street, StreetTitle, Trouble } from "@/components/app/street";
 import { apiRequest } from "@/lib/queryClient";
+import { cleanError } from "@/lib/types";
 
 export default function ResetPasswordPage() {
-  const [, setLocation] = useLocation();
+  const [, go] = useLocation();
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
-  const token = new URLSearchParams(window.location.search).get("token");
-
-  const resetMutation = useMutation({
-    mutationFn: async (data: { token: string; newPassword: string }) => apiRequest("/api/password/reset", { method: "POST", body: data }),
-    onSuccess: (result: any) => {
-      setSuccess(true);
-      // Staff go back to their organisation's sign-in page, admins to the main one
-      const path = typeof result?.signInPath === "string" ? result.signInPath : "";
-      const next = path.startsWith("/") && !path.startsWith("//") ? path : "/login";
-      setTimeout(() => setLocation(next), 2500);
-    },
-    onError: (err: Error) => setError(err.message.replace(/^\d+:\s*/, "") || "Failed to reset password"),
-  });
-
-  const onSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    if (password.length < 8) return setError("Password must be at least 8 characters");
-    if (password !== confirmPassword) return setError("Passwords don't match");
-    if (!token) return setError("Missing reset token. Please use the link from your email.");
-    resetMutation.mutate({ token, newPassword: password });
-  };
+  const [token] = useState(() => new URLSearchParams(window.location.search).get("token"));
+  const save = useMutation({ mutationFn: () => apiRequest("/api/password/reset", { method: "POST", body: { token, newPassword: password } }) });
+  const submit = (e: FormEvent) => { e.preventDefault(); save.mutate(); };
+  // Staff go back to their workplace's page, managers to the main one
+  const path = typeof save.data?.signInPath === "string" && /^\/(?!\/)/.test(save.data.signInPath) ? save.data.signInPath : "/login";
+  const dead = !token || (save.isError && /link/i.test(cleanError(save.error)));
 
   return (
-    <AuthLayout
-      icon={<ShieldCheck />}
-      title={success ? "Password updated" : "Choose a new password"}
-      subtitle={success ? "Taking you to sign in…" : "Use at least 8 characters"}
-      footer={
-        <Link href="/login" className="text-primary hover:underline">
-          Back to sign in
-        </Link>
-      }
-    >
-      {!token ? (
-        <Alert variant="destructive">
-          <AlertDescription>This reset link is missing its token. Please use the link from your email, or request a new one.</AlertDescription>
-        </Alert>
-      ) : success ? (
-        <Alert className="border-success/30 bg-success/10">
-          <CheckCircle className="h-4 w-4 text-success" />
-          <AlertDescription>Your password has been reset. You can now sign in.</AlertDescription>
-        </Alert>
+    <Street>
+      {save.isSuccess ? (
+        <>
+          <StreetTitle text="Your new password is saved. For safety, you've been signed out everywhere else.">All done</StreetTitle>
+          <Button size="lg" className="mt-7" onClick={() => go(path)}>Sign in</Button>
+        </>
+      ) : dead ? (
+        <>
+          <StreetTitle text="Links to choose a new password work once, for an hour. Ask for a fresh one.">That link has run out</StreetTitle>
+          <Button asChild size="lg" className="mt-7"><Link href="/forgot-password">Send me a new link</Link></Button>
+        </>
       ) : (
-        <form onSubmit={onSubmit} className="space-y-5">
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <div className="space-y-2">
-            <Label htmlFor="new-password">New password</Label>
-            <Input id="new-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required className="h-11 rounded-xl" />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="confirm-password">Confirm password</Label>
-            <Input id="confirm-password" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required className="h-11 rounded-xl" />
-          </div>
-          <Button type="submit" className="brand-gradient h-11 w-full rounded-xl text-white hover:opacity-95" disabled={resetMutation.isPending}>
-            {resetMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <>Reset password <ArrowRight className="h-4 w-4" /></>}
-          </Button>
-        </form>
+        <>
+          <StreetTitle>Choose a new password</StreetTitle>
+          <form onSubmit={submit} className="mt-7 space-y-5">
+            <Field label="New password" hint="At least 8 characters.">{(id) => <PasswordInput id={id} autoComplete="new-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+            <Trouble>{save.isError && cleanError(save.error)}</Trouble>
+            <Button type="submit" size="lg" className="w-full" disabled={save.isPending}>{save.isPending ? "Saving" : "Save it"}</Button>
+          </form>
+        </>
       )}
-    </AuthLayout>
+    </Street>
   );
 }

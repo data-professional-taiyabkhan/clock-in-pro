@@ -4,24 +4,36 @@ import dotenv from "dotenv";
 dotenv.config();
 
 import express, { type Request, Response, NextFunction } from "express";
+import compression from "compression";
 import { registerRoutes } from "./routes";
 import { registerBillingRoutes } from "./routes/billing.routes";
 import { registerPinRoutes } from "./routes/pin.routes";
+import { registerFaceRoutes } from "./routes/face.routes";
 import { registerPasswordRoutes } from "./routes/password.routes";
 import { registerScheduleRoutes } from "./routes/schedules.routes";
+import { registerStaffRoutes } from "./routes/staff.routes";
+import { registerSiteRoutes } from "./routes/site.routes";
+import { registerAttendanceRoutes } from "./routes/attendance.routes";
+import { securityHeaders } from "./middleware/security-headers";
 import { setupAuth } from "./auth";
 import { storage } from "./storage";
 import { requireActiveSubscription } from "./middleware/entitlement";
 import { startTrialExpiryReminderJob } from "./jobs/trial-expiry-reminder";
 import { startAutoClockoutJob } from "./jobs/auto-clockout";
 import { startBillingSyncJob } from "./jobs/sync-billing-quantity";
-import { setupVite, serveStatic, log } from "./vite";
+import { startTidyUpJob } from "./jobs/tidy-up";
+import path from "path";
+import { fileURLToPath } from "url";
+import { log } from "./lib/log";
+import { serveSite } from "./lib/static-files";
 import { getEnvironment } from "./lib/environment";
 
 const app = express();
 
 // Trust first proxy (Railway, Heroku, etc.) — required for secure cookies behind reverse proxy
 app.set("trust proxy", 1);
+app.disable("x-powered-by");
+app.use(securityHeaders);
 
 // Raw body parsing for Stripe webhooks (must be before express.json)
 app.use("/api/billing/webhook", express.raw({ type: "application/json" }), (req: any, _res, next) => {
@@ -29,36 +41,17 @@ app.use("/api/billing/webhook", express.raw({ type: "application/json" }), (req:
   next();
 });
 
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: false, limit: '50mb' }));
+app.use("/api", compression());
+// The biggest thing anyone sends as JSON is a workplace's logo and photo
+app.use("/api/organization/branding", express.json({ limit: "6mb" }));
+app.use(express.json({ limit: "200kb" }));
 
 app.use((req, res, next) => {
+  if (!req.path.startsWith("/api")) return next();
   const start = Date.now();
-  const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
-
-  const originalResJson = res.json;
-  res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
-    return originalResJson.apply(res, [bodyJson, ...args]);
-  };
-
-  res.on("finish", () => {
-    const duration = Date.now() - start;
-    if (path.startsWith("/api")) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
-      }
-
-      if (logLine.length > 80) {
-        logLine = logLine.slice(0, 79) + "…";
-      }
-
-      log(logLine);
-    }
-  });
-
+  // Only what was asked for and how it went. Never the content, and never the secret part of a set-up link.
+  const where = req.path.replace(/^(\/api\/setup\/).+/, "$1…");
+  res.on("finish", () => log(`${req.method} ${where} ${res.statusCode} in ${Date.now() - start}ms`));
   next();
 });
 
@@ -71,15 +64,18 @@ app.use((req, res, next) => {
   const server = await registerRoutes(app);
   registerBillingRoutes(app);
   registerPinRoutes(app);
+  registerFaceRoutes(app);
   registerPasswordRoutes(app);
   registerScheduleRoutes(app);
+  registerStaffRoutes(app);
+  registerSiteRoutes(app);
+  registerAttendanceRoutes(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
-
-    res.status(status).json({ message });
-    throw err;
+    if (status >= 500) console.error("Unhandled error:", err);
+    if (res.headersSent) return;
+    res.status(status).json({ message: status >= 500 ? "Something went wrong on our side. Try again." : err.message });
   });
 
   // importantly only setup vite in development and after
@@ -89,9 +85,10 @@ app.use((req, res, next) => {
   log(`NODE_ENV=${process.env.NODE_ENV}, mode=${isDev ? "development" : "production"}`);
 
   if (isDev) {
+    const { setupVite } = await import("./vite");
     await setupVite(app, server);
   } else {
-    serveStatic(app);
+    serveSite(app, path.resolve(path.dirname(fileURLToPath(import.meta.url)), "public"));
   }
 
   // ALWAYS serve the app on port 5000
@@ -111,5 +108,6 @@ app.use((req, res, next) => {
     startTrialExpiryReminderJob();
     startAutoClockoutJob();
     startBillingSyncJob();
+    startTidyUpJob();
   });
 })();

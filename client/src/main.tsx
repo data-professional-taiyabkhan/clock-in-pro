@@ -1,10 +1,7 @@
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/big-shoulders-display";
 import App from "./App";
 import "./index.css";
 
-const rootElement = document.getElementById("root");
-if (rootElement) {
-  createRoot(rootElement).render(<App />);
-} else {
-  console.error("Root element not found");
-}
+createRoot(document.getElementById("root")!).render(<App />);

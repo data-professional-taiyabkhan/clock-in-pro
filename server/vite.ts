@@ -1,102 +1,31 @@
-import express, { type Express } from "express";
+/** Development only: Vite serves the website and reloads it as files change. Loaded on demand, so production never pays for it. */
+import type { Express } from "express";
 import fs from "fs";
+import type { Server } from "http";
 import path from "path";
-import { fileURLToPath } from "url";
-import { createServer as createViteServer, createLogger } from "vite";
-import { type Server } from "http";
-import viteConfig from "../vite.config";
-import { nanoid } from "nanoid";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const viteLogger = createLogger();
-
-export function log(message: string, source = "express") {
-  const formattedTime = new Date().toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
-  });
-
-  console.log(`${formattedTime} [${source}] ${message}`);
-}
+import { pathToFileURL } from "url";
 
 export async function setupVite(app: Express, server: Server) {
-  const serverOptions = {
-    middlewareMode: true as const,
-    hmr: { server },
-    allowedHosts: true as const,
-  };
+  const { createServer } = await import("vite");
+  const configFile = pathToFileURL(path.resolve(process.cwd(), "vite.config.ts")).href;
+  const { default: viteConfig } = await import(/* @vite-ignore */ configFile);
 
-
-  const vite = await createViteServer({
+  const vite = await createServer({
     ...viteConfig,
     configFile: false,
-    customLogger: {
-      ...viteLogger,
-      // Log and keep serving: a transform error in one file (e.g. mid-edit) should not kill the dev server
-      error: (msg, options) => {
-        viteLogger.error(msg, options);
-      },
-    },
-    server: serverOptions,
+    server: { middlewareMode: true, hmr: { server }, allowedHosts: true },
     appType: "custom",
   });
 
-  // Wrap Vite middlewares so they never process API routes
-  app.use((req, res, next) => {
-    if (req.originalUrl.startsWith("/api")) {
-      return next();
-    }
-    vite.middlewares.handle(req, res, next);
-  });
-
-  app.use("*", async (req, res, next) => {
-    const url = req.originalUrl;
-    console.log(`[Vite Catch-All] Intercepted: originalUrl=${req.originalUrl}, path=${req.path}`);
-
-    // Never intercept API routes — they are handled by Express
-    if (url.startsWith("/api") || req.path.startsWith("/api")) {
-      console.log(`[Vite Catch-All] Skipping API route: ${url}`);
-      return next();
-    }
-
+  app.use((req, res, next) => (req.originalUrl.startsWith("/api") ? next() : vite.middlewares.handle(req, res, next)));
+  app.use(async (req, res, next) => {
+    if (req.originalUrl.startsWith("/api")) return next();
     try {
-      const clientTemplate = path.resolve(
-        __dirname,
-        "..",
-        "client",
-        "index.html",
-      );
-
-      // always reload the index.html file from disk incase it changes
-      let template = await fs.promises.readFile(clientTemplate, "utf-8");
-      template = template.replace(
-        `src="/src/main.tsx"`,
-        `src="/src/main.tsx?v=${nanoid()}"`,
-      );
-      const page = await vite.transformIndexHtml(url, template);
-      res.status(200).set({ "Content-Type": "text/html" }).end(page);
-    } catch (e) {
-      vite.ssrFixStacktrace(e as Error);
-      next(e);
+      const page = await fs.promises.readFile(path.resolve(process.cwd(), "client/index.html"), "utf-8");
+      res.status(200).set({ "Content-Type": "text/html" }).end(await vite.transformIndexHtml(req.originalUrl, page));
+    } catch (error) {
+      vite.ssrFixStacktrace(error as Error);
+      next(error);
     }
-  });
-}
-
-export function serveStatic(app: Express) {
-  const distPath = path.resolve(__dirname, "public");
-
-  if (!fs.existsSync(distPath)) {
-    throw new Error(
-      `Could not find the build directory: ${distPath}, make sure to build the client first`,
-    );
-  }
-
-  app.use(express.static(distPath));
-
-  // fall through to index.html if the file doesn't exist
-  app.use("*", (_req, res) => {
-    res.sendFile(path.resolve(distPath, "index.html"));
   });
 }

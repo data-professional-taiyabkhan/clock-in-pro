@@ -1,67 +1,113 @@
 import { Link } from "wouter";
-import { MarketingLayout, PageHero } from "@/components/layout/marketing-layout";
+import { COMPANY } from "@shared/company";
+import { Reading } from "@/components/layout/marketing-layout";
 
 export default function TermsPage() {
   return (
-    <MarketingLayout>
-      <PageHero eyebrow="Legal" title="Terms of Service" subtitle={`Last updated ${new Date().toLocaleDateString("en-GB", { month: "long", year: "numeric" })}`} />
-      <section className="px-4 pb-24 sm:px-6">
-        <article className="prose prose-neutral mx-auto max-w-3xl dark:prose-invert prose-headings:tracking-tight prose-a:text-primary">
-          <h2>1. The service</h2>
-          <p>
-            Clock-In Pro provides attendance tracking, rotas and verification tools for organisations. By creating an organisation you agree to
-            these terms on behalf of that organisation.
-          </p>
-          <h2>2. Accounts</h2>
-          <p>
-            You are responsible for keeping your credentials secure and for the activity of users you add to your organisation. You must have
-            the right to process the personal data of the employees you add.
-          </p>
-          <h2>3. Free month, subscriptions and billing</h2>
-          <ul>
-            <li>Every new organisation receives a 30-day free period with full access.</li>
-            <li>A payment card is added at signup. Nothing is charged until the free period ends. Cancel before then and no charge is made.</li>
-            <li>After the free period, subscriptions are billed per active employee (role: employee, status: active).</li>
-            <li>Admin accounts are not counted for billing purposes.</li>
-            <li>Monthly plan: £3.50 per active employee per month. Annual plan: £3.00 per active employee per month, billed annually.</li>
-            <li>Employee counts are adjusted automatically. Prorated charges apply for mid-period changes.</li>
-            <li>Payments are processed by Stripe. You can manage your subscription, download invoices and update payment methods from the billing portal.</li>
-          </ul>
-          <h2>4. Cancellation</h2>
-          <p>
-            You may cancel at any time from the billing portal. Access continues until the end of the current billing period. No refunds are
-            provided for partial periods.
-          </p>
-          <h2>5. Data and privacy</h2>
-          <p>
-            Your use of the service is subject to our <Link href="/privacy">Privacy Policy</Link>. Each organisation's data is isolated and
-            cannot be accessed by other organisations.
-          </p>
-          <h2>6. Biometric data</h2>
-          <p>
-            Face verification is optional. Employees must provide explicit consent before biometric data is collected and may opt out at any
-            time without penalty by switching to PIN-based clock-in.
-          </p>
-          <h2>7. Acceptable use</h2>
-          <ul>
-            <li>Do not use the service for any unlawful purpose.</li>
-            <li>Do not attempt to access another organisation's data.</li>
-            <li>Do not reverse-engineer or attempt to extract source code from the service.</li>
-            <li>Do not use automated means to access the service beyond normal use.</li>
-          </ul>
-          <h2>8. Limitation of liability</h2>
-          <p>
-            The service is provided "as is" without warranty of any kind. We are not liable for indirect, incidental or consequential damages
-            arising from your use of the service.
-          </p>
-          <h2>9. Changes to these terms</h2>
-          <p>We may update these terms from time to time. Continued use of the service after changes constitutes acceptance of the updated terms.</p>
-          <h2>10. Contact</h2>
-          <p>
-            For questions about these terms, contact <a href="mailto:legal@clockinpro.autostrata.ai">legal@clockinpro.autostrata.ai</a>.
-          </p>
-        </article>
-      </section>
-    </MarketingLayout>
+    <Reading
+      title="Terms"
+      intro={
+        <>
+          <p>The agreement between your business and us. We've kept it short and written it to be read.</p>
+          <p className="mt-2 text-base">Last changed on 22 December 2026.</p>
+        </>
+      }
+      sections={[
+        {
+          id: "who",
+          title: "Who it's between",
+          body: (
+            <p>“We” is {COMPANY.name}, registered in England and Wales, company number {COMPANY.number}, {COMPANY.office}. “You” is the business that signs up. Whoever creates the account agrees to this for the business, and confirms they're allowed to. Clock-In Pro is for businesses, not for personal use.</p>
+          ),
+        },
+        {
+          id: "service",
+          title: "What you get",
+          body: (
+            <>
+              <p>A web app where your team clocks in and out, and you set the rota, see who's in and get the hours for payroll. We'll keep improving it, and we'll tell you before we take away anything important.</p>
+              <p>We'll do our best to keep it running, but we can't promise it will never go down. Keep a way of writing times down for a bad day. You can add them afterwards.</p>
+              <p>It counts minutes. It doesn't work out pay, holiday or the minimum wage, so check the hours before you pay anyone.</p>
+            </>
+          ),
+        },
+        {
+          id: "paying",
+          title: "Paying",
+          body: (
+            <ul>
+              <li>Your first 30 days are free. You add a card when you sign up, and nothing is taken until they're over.</li>
+              <li>After that it's £3.50 a month for each member of staff who can clock in, or £36 a year each if you pay yearly. Managers are free.</li>
+              <li>When you add someone partway through, you pay for the part that's left. When you stop someone's account, the unused part comes off your next bill.</li>
+              <li>We're not registered for VAT, so there's none to add. If that changes, we'll tell you before it affects your bill.</li>
+              <li>If a payment fails we'll try again for a few days and tell you. If it still doesn't go through, clocking in stops until it's paid. Your records stay where they are.</li>
+              <li>If we change the price, we'll email you at least 30 days before.</li>
+            </ul>
+          ),
+        },
+        {
+          id: "leaving",
+          title: "Leaving",
+          body: (
+            <>
+              <p>Cancel whenever you like from Settings. It carries on to the end of what you've paid for, and we don't refund part of a month or year. Download your hours before it ends.</p>
+              <p>We can end this too, with 30 days' notice, and we'll refund what you've paid for time you won't get. We can stop your account straight away if it's being used to break the law or harm other people.</p>
+            </>
+          ),
+        },
+        {
+          id: "yours",
+          title: "What's yours to do",
+          body: (
+            <ul>
+              <li>Only add people who work for you, and tell them what Clock-In Pro records about them.</li>
+              <li>Let everyone choose between the face check and a PIN, and don't treat anyone worse for their choice.</li>
+              <li>Do a data protection impact assessment before your team uses the face check. The <Link href="/security#employers">security page</Link> says what that involves.</li>
+              <li>Keep your own password to yourself, and stop the accounts of people who leave.</li>
+              <li>Don't try to get into other businesses' data, overload the service, or copy it to sell.</li>
+            </ul>
+          ),
+        },
+        {
+          id: "data",
+          title: "Your team's data",
+          body: (
+            <>
+              <p>Your team's data belongs to you and them, not us. For data protection law you're the controller and we're your processor. This section is the contract the law asks us to have:</p>
+              <ul>
+                <li><b>What it covers:</b> the names, emails, shifts, hours, clock-in checks and, for those who choose it, the face numbers of the people you add, for as long as you use Clock-In Pro. The <Link href="/privacy#what">privacy notice</Link> has the full list.</li>
+                <li><b>Your instructions:</b> we only use it to run Clock-In Pro for you, the way you've set it up. If the law ever makes us do something else with it, we'll tell you first unless we're not allowed to.</li>
+                <li><b>Secrecy:</b> anyone at our end who can see it has to keep it confidential.</li>
+                <li><b>Safety:</b> we protect it in the ways set out on the <Link href="/security">security page</Link>.</li>
+                <li><b>Others who help us:</b> you agree to us using Neon, Railway and Resend, on terms that protect your data as this does. We'll tell you 30 days before we add or swap one, so you can object. We're responsible for what they do with it.</li>
+                <li><b>Requests and problems:</b> we'll help you answer people who ask about their data, with impact assessments, and with the regulator. If there's a breach, we'll tell you without delay once we know.</li>
+                <li><b>At the end:</b> tell us and we'll delete everything within 30 days. You can download the hours yourself before that.</li>
+                <li><b>Checking on us:</b> ask, and we'll show you what you need to see that we're doing all this, and let you or an auditor check.</li>
+              </ul>
+            </>
+          ),
+        },
+        {
+          id: "liability",
+          title: "If something goes wrong",
+          body: (
+            <>
+              <p>Nothing here limits what we owe you for death or injury caused by our carelessness, for fraud, or for anything else the law says can't be limited.</p>
+              <p>Apart from that, the most we'd owe you in any year is what you paid us in the 12 months before. We're not responsible for lost profits or business, or for losses neither of us could have seen coming.</p>
+            </>
+          ),
+        },
+        {
+          id: "rest",
+          title: "The rest",
+          body: (
+            <>
+              <p>If we change these terms, we'll email you at least 30 days before. If you don't like the change, you can cancel before it starts. The law of England and Wales applies, and its courts deal with any dispute.</p>
+              <p>Questions? Write to <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>.</p>
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }

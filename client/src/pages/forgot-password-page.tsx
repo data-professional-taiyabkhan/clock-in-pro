@@ -1,61 +1,36 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
-import { ArrowLeft, CheckCircle, KeyRound, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AuthLayout } from "@/components/layout/auth-layout";
+import { Field } from "@/components/app/kit";
+import { Street, StreetTitle, TextLink, Trouble } from "@/components/app/street";
 import { apiRequest } from "@/lib/queryClient";
+import { cleanError } from "@/lib/types";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
-  const [submitted, setSubmitted] = useState(false);
-
-  const forgotMutation = useMutation({
-    mutationFn: async (email: string) => apiRequest("/api/password/forgot", { method: "POST", body: { email } }),
-    onSuccess: () => setSubmitted(true),
-  });
+  const ask = useMutation({ mutationFn: () => apiRequest("/api/password/forgot", { method: "POST", body: { email: email.trim() } }) });
+  const submit = (e: FormEvent) => { e.preventDefault(); ask.mutate(); };
 
   return (
-    <AuthLayout
-      icon={<KeyRound />}
-      title="Forgot your password?"
-      subtitle="Enter your email and we'll send you a reset link"
-      footer={
-        <Link href="/login" className="inline-flex items-center gap-1 text-primary hover:underline">
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to sign in
-        </Link>
-      }
-    >
-      {submitted ? (
-        <Alert className="border-success/30 bg-success/10">
-          <CheckCircle className="h-4 w-4 text-success" />
-          <AlertDescription>If an account with that email exists, we've sent a reset link. Check your inbox and spam folder.</AlertDescription>
-        </Alert>
+    <Street>
+      {ask.isSuccess ? (
+        <>
+          <StreetTitle text={<>If <b className="text-foreground">{email.trim()}</b> has an account, there's an email on its way with a link to choose a new password. The link works for an hour.</>}>Check your email</StreetTitle>
+          <p className="mt-5 text-base text-muted-foreground">Not there after a few minutes? Look in your spam folder, or <button type="button" onClick={() => ask.reset()} className={TextLink}>try another address</button>.</p>
+        </>
       ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (email.trim()) forgotMutation.mutate(email.trim());
-          }}
-          className="space-y-5"
-        >
-          {forgotMutation.isError && (
-            <Alert variant="destructive">
-              <AlertDescription>{forgotMutation.error?.message || "Something went wrong. Please try again."}</AlertDescription>
-            </Alert>
-          )}
-          <div className="space-y-2">
-            <Label htmlFor="forgot-email">Email</Label>
-            <Input id="forgot-email" type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} required className="h-11 rounded-xl" />
-          </div>
-          <Button type="submit" className="brand-gradient h-11 w-full rounded-xl text-white hover:opacity-95" disabled={forgotMutation.isPending}>
-            {forgotMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send reset link"}
-          </Button>
-        </form>
+        <>
+          <StreetTitle text="Tell us your email and we'll send you a link to choose a new one.">Forgotten your password?</StreetTitle>
+          <form onSubmit={submit} className="mt-7 space-y-5">
+            <Field label="Email">{(id) => <Input id={id} type="email" autoComplete="username" autoCapitalize="off" required value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+            <Trouble>{ask.isError && cleanError(ask.error)}</Trouble>
+            <Button type="submit" size="lg" className="w-full" disabled={ask.isPending}>{ask.isPending ? "Sending" : "Send me the link"}</Button>
+          </form>
+          <p className="mt-7"><Link href="/login" className={TextLink}>Back to sign in</Link></p>
+        </>
       )}
-    </AuthLayout>
+    </Street>
   );
 }

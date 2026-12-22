@@ -1,54 +1,26 @@
-/**
- * Auto-clockout sweeper — closes shifts left open past MAX_SHIFT_HOURS.
- * Runs once on boot (heals dangling records immediately) and hourly.
- */
+/** Closes clock-ins left open longer than any shift, and flags them so a manager puts in the real finish time. */
+import { MAX_SHIFT_HOURS, markToCheck } from "@shared/attendance";
 import { storage } from "../storage";
 
-/** Maximum shift duration in hours. Open records older than this are auto-closed. */
-export const MAX_SHIFT_HOURS = 14;
+const HOUR = 60 * 60 * 1000;
 
-async function runAutoClockout(): Promise<void> {
+async function closeForgotten(): Promise<void> {
   try {
-    const cutoff = new Date(Date.now() - MAX_SHIFT_HOURS * 60 * 60 * 1000);
-    const staleRecords = await storage.getOpenAttendanceRecords(cutoff);
-
-    if (staleRecords.length === 0) return;
-
-    console.log(`[auto-clockout] Found ${staleRecords.length} open record(s) older than ${MAX_SHIFT_HOURS}h — closing…`);
-
-    for (const record of staleRecords) {
-      const autoClockOutTime = new Date(
-        new Date(record.clockInTime).getTime() + MAX_SHIFT_HOURS * 60 * 60 * 1000
-      );
-
-      const existingNotes = record.notes || "";
-      const autoNote = `Auto clocked out after ${MAX_SHIFT_HOURS}h — employee did not clock out; please verify actual end time.`;
-      const notes = existingNotes ? `${existingNotes}; ${autoNote}` : autoNote;
-
+    const forgotten = await storage.getOpenAttendanceRecords(new Date(Date.now() - MAX_SHIFT_HOURS * HOUR));
+    for (const record of forgotten) {
       await storage.updateAttendanceRecord(record.id, {
-        clockOutTime: autoClockOutTime,
-        notes,
+        clockOutTime: new Date(new Date(record.clockInTime).getTime() + MAX_SHIFT_HOURS * HOUR),
+        notes: markToCheck(`Didn't clock out, so the app closed this after ${MAX_SHIFT_HOURS} hours. Put in the real finish time.`),
       });
-
-      console.log(
-        `[auto-clockout] Closed record #${record.id} (user ${record.userId}): ` +
-        `clock-in ${record.clockInTime} → auto clock-out ${autoClockOutTime.toISOString()}`
-      );
     }
-
-    console.log(`[auto-clockout] Done — ${staleRecords.length} record(s) closed.`);
+    if (forgotten.length) console.log(`[auto-clockout] closed ${forgotten.length} forgotten clock-in(s)`);
   } catch (error) {
-    console.error("[auto-clockout] Sweeper error:", error);
+    console.error("[auto-clockout] failed:", error);
   }
 }
 
 export function startAutoClockoutJob(): void {
-  const INTERVAL_MS = 60 * 60 * 1000; // 1 hour
-
-  // Run once on boot (delayed 15s to let DB connect)
-  setTimeout(runAutoClockout, 15_000);
-
-  // Then run every hour
-  setInterval(runAutoClockout, INTERVAL_MS);
-  console.log(`[auto-clockout] Job scheduled (every ${INTERVAL_MS / 60000}min, MAX_SHIFT_HOURS=${MAX_SHIFT_HOURS})`);
+  setTimeout(closeForgotten, 15_000);
+  // Four times a day is plenty: the app already ignores a clock-in this old, and every run wakes the database
+  setInterval(closeForgotten, 6 * HOUR);
 }

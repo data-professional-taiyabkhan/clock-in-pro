@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { MarketingLayout } from "@/components/layout/marketing-layout";
 import { BrandMark } from "@/components/brand/logo";
 import { Avatar, LOOKS, type AvatarLook } from "@/components/landing/avatar";
+import { StepClock } from "@/components/app/kit";
 import { cn } from "@/lib/utils";
 
 // three.js only loads on this page, after the headline has painted
@@ -41,9 +42,9 @@ const MORNING: { time: string; look: AvatarLook; who: string; status: string; to
     time: "09:05",
     look: LOOKS.sofia,
     who: "Sofia",
-    status: "No-show",
+    status: "Not here",
     tone: "missing",
-    text: "Hasn't clocked in for her 09:00 shift. She's listed as a no-show, so you know to give her a call.",
+    text: "Hasn't clocked in for her 09:00 shift. She's the first thing you see on your screen, so you know to give her a call.",
   },
   {
     time: "16:02",
@@ -79,19 +80,19 @@ function Hero() {
           <h1 className="text-balance font-brand text-[clamp(3.5rem,10vw,6.75rem)] font-extrabold leading-[0.86] tracking-[-0.01em]">
             Know who's really in.
           </h1>
-          <p className="mt-6 text-lg leading-relaxed text-muted-foreground sm:text-xl">
+          <p className="mt-6 text-lg leading-relaxed text-muted-foreground sm:text-xl lg:max-w-[23.5rem]">
             Staff clock in on their own phone with a quick face check, from inside your shop's boundary. Late arrivals show up as they
             happen, and the hours are ready for payroll.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Button size="lg" asChild className="h-12 bg-foreground px-6 text-base text-background hover:bg-foreground/90">
+            <Button size="lg" asChild>
               <Link href="/signup">Start your free month</Link>
             </Button>
-            <Button size="lg" variant="outline" asChild className="h-12 bg-background/60 px-6 text-base backdrop-blur">
+            <Button size="lg" variant="outline" asChild className="bg-background/70 backdrop-blur">
               <a href="#a-morning">See a morning with it</a>
             </Button>
           </div>
-          <p className="mt-5 text-sm text-muted-foreground">£3.50 per employee a month after the free month. Admin accounts are free.</p>
+          <p className="mt-5 text-sm text-muted-foreground">£3.50 a month for each person who clocks in, after the free month. Managers are free.</p>
         </div>
       </div>
       <Suspense fallback={<div className="h-[100vw] max-h-[560px] lg:absolute lg:inset-0 lg:h-auto lg:max-h-none" />}>
@@ -136,72 +137,32 @@ function Morning() {
   );
 }
 
-const JAW: [number, number][] = [
-  [21.0, 29.7],
-  [22.8, 34.7],
-  [26.4, 38.4],
-  [32, 40.1],
-  [37.6, 38.4],
-  [41.2, 34.7],
-  [43.0, 29.7],
-];
-const FEATURES: [number, number][] = [
-  [25.5, 24.6],
-  [29.2, 24.0],
-  [34.8, 24.0],
-  [38.5, 24.6],
-  [27.6, 28.4],
-  [36.4, 28.4],
-  [32, 29.6],
-  [32, 31.7],
-  [28.6, 33.4],
-  [32, 35.0],
-  [35.4, 33.4],
-];
-
-/** A phone mid clock-in: the face check marks out the face, then confirms the person is on site. */
+/** The real clock-in screen, with a drawn person in it: turn your head, and you're in. */
 function PhoneFaceCheck() {
-  const line = (pts: [number, number][]) => pts.map(([x, y]) => `${x},${y}`).join(" ");
   return (
-    <div className="relative mx-auto w-[270px] sm:w-[300px]">
-      <div className="rounded-[2.9rem] border-[10px] border-[#19183D] bg-card shadow-[0_40px_80px_-40px_rgba(25,24,61,0.55)] dark:border-[#070A1C]">
-        <div className="overflow-hidden rounded-[2.2rem]">
-          <div className="flex items-center justify-between px-5 pb-2 pt-5 text-sm">
-            <span className="font-bold">Riverside Café</span>
-            <span className="text-muted-foreground">Clock in</span>
+    <div className="relative mx-auto w-[270px] pb-14 sm:w-[300px]">
+      <div className="overflow-hidden rounded-[2.9rem] border-[10px] border-[#19183D] bg-[#0E1330] px-5 pb-7 pt-9 text-center text-white shadow-[0_40px_80px_-40px_rgba(25,24,61,0.55)] dark:border-[#262E68]">
+        <p className="font-brand text-[2.1rem] font-extrabold leading-none">Turn your head right</p>
+        <p className="mt-1.5 text-[15px] text-white/75">A bit more</p>
+        <div className="relative mx-auto mt-6 aspect-[0.78] w-[82%]">
+          <div className="absolute inset-[3.4%] overflow-hidden rounded-[50%] bg-[#E3E1FF]">
+            <Avatar look={LOOKS.amara} size={300} className="absolute left-1/2 top-[4%] h-[104%] w-auto max-w-none -translate-x-1/2" />
           </div>
-          <div className="relative mx-auto my-3 h-[190px] w-[190px] sm:h-[210px] sm:w-[210px]">
-            <Avatar look={LOOKS.amara} size={210} className="h-full w-full rounded-[2rem]" />
-            <svg viewBox="0 0 64 64" className="absolute inset-0 h-full w-full" aria-hidden="true">
-              <g fill="none" stroke="hsl(var(--lp-fence))" strokeWidth="0.35" strokeLinecap="round" strokeLinejoin="round" opacity="0.9">
-                <polyline points={line(JAW)} />
-                <polyline points={line(FEATURES.slice(0, 2))} />
-                <polyline points={line(FEATURES.slice(2, 4))} />
-                <polyline points={line([FEATURES[4], FEATURES[6], FEATURES[5]])} />
-                <polyline points={line(FEATURES.slice(6, 8))} />
-                <polyline points={line(FEATURES.slice(8, 11))} />
-                <polyline points={line([JAW[0], FEATURES[0], FEATURES[4], FEATURES[8], JAW[2]])} />
-                <polyline points={line([JAW[6], FEATURES[3], FEATURES[5], FEATURES[10], JAW[4]])} />
-                <path d="M17 15v-3.5h3.5M47 15v-3.5h-3.5M17 41v3.5h3.5M47 41v3.5h-3.5" strokeWidth="0.9" />
-              </g>
-              <g fill="hsl(var(--lp-fence))">
-                {[...JAW, ...FEATURES].map(([x, y]) => (
-                  <circle key={`${x}-${y}`} cx={x} cy={y} r={0.55} />
-                ))}
-              </g>
-            </svg>
-          </div>
-          <ul className="space-y-2 px-5 text-sm">
-            <li className="flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[hsl(var(--lp-fence))] text-[11px] font-bold text-white">✓</span>
-              Face matched
-            </li>
-            <li className="flex items-center gap-2">
-              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[hsl(var(--lp-fence))] text-[11px] font-bold text-white">✓</span>
-              Inside the café's boundary
-            </li>
-          </ul>
-          <div className="m-5 rounded-2xl bg-[hsl(var(--lp-fence))] px-4 py-3 text-center font-semibold text-white">Clocked in at 07:55</div>
+          <svg viewBox="0 0 100 128" className="absolute inset-0 h-full w-full" aria-hidden="true">
+            <ellipse cx="50" cy="64" rx="48" ry="62" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="2" />
+            <path d="M50 2 A48 62 0 0 1 50 126" fill="none" stroke="#3DDC97" strokeWidth="3" strokeLinecap="round" pathLength={100} strokeDasharray="64 100" />
+          </svg>
+          <svg viewBox="0 0 60 60" aria-hidden="true" className="absolute right-[4%] top-1/2 h-[22%] -translate-y-1/2 -scale-x-100">
+            {[0, 1, 2].map((i) => <path key={i} opacity={1 - i * 0.28} d={`M${20 + i * 14} 14 L${8 + i * 14} 30 L${20 + i * 14} 46`} fill="none" stroke="#3DDC97" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />)}
+          </svg>
+        </div>
+        <p className="mt-7 text-[15px] font-semibold text-white/90">Use your PIN instead</p>
+      </div>
+      <div className="absolute -right-3 bottom-0 flex items-center gap-4 rounded-3xl border border-border bg-card py-3.5 pl-4 pr-6 shadow-[0_24px_50px_-24px_rgba(20,20,60,0.6)] sm:-right-12">
+        <StepClock done className="h-14 w-14" />
+        <div>
+          <p className="font-brand text-[2.5rem] font-extrabold leading-[0.85] tabular-nums">07:55</p>
+          <p className="mt-1 text-[15px] font-semibold">You're in, Amara</p>
         </div>
       </div>
     </div>
@@ -215,13 +176,13 @@ function FaceCheck() {
         <div className="lg:order-2">
           <h2 className="font-brand text-5xl font-extrabold leading-[0.95] sm:text-6xl">Their phone is the time clock</h2>
           <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted-foreground">
-            No fobs, card readers or wall tablets to buy. Each person registers their face once, then clocks in by looking at their own
-            phone. The face check runs in the browser and on Clock-In Pro's servers, never through a third-party face service.
+            No fobs, card readers or wall tablets to buy. Each person sets up once, on the spot, from a link you send or a code they scan. After
+            that they look at their phone, turn their head, and they're in. Their pictures are checked on our own server, then thrown away.
           </p>
           <ul className="mt-8 max-w-xl space-y-4">
             {[
-              "Face checks are opt-in. Staff give consent first and can use a PIN instead.",
-              "Anyone can delete their face data from their own settings, whenever they like.",
+              "The face check is a choice. Anyone can use a PIN instead, and it counts just the same.",
+              "Changed their mind? They can delete their face from their own settings, whenever they like.",
               "Each site has a boundary you set, as tight as the shop floor or as wide as a car park.",
               "It works in the phone's web browser, so there's nothing to install.",
             ].map((text) => (
@@ -301,7 +262,7 @@ function TimeCard() {
       </div>
       <div className="absolute bottom-0 left-2 flex max-w-[calc(100%-1rem)] items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-lg sm:left-6">
         <FileSpreadsheet className="h-4 w-4 shrink-0 text-[hsl(var(--lp-fence))]" />
-        <span className="truncate">attendance_2026-12-21_to_2026-12-27.csv</span>
+        <span className="truncate">hours_2026-12-21_to_2026-12-27.csv</span>
       </div>
     </div>
   );
@@ -318,7 +279,7 @@ function Payroll() {
             download a spreadsheet that opens in Excel or Google Sheets.
           </p>
           <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">
-            Set each person's contract once, for example 08:00 to 16:00 Monday to Friday, and the rota fills itself every week. Add a
+            Put in each person's usual week once, for example 08:00 to 16:00 Monday to Friday, and the rota fills itself from then on. Add a
             one-off shift or cancel a day when plans change.
           </p>
         </div>
@@ -334,12 +295,12 @@ function Pricing() {
       <div className="mx-auto grid max-w-6xl gap-10 border-t border-border pt-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-end">
         <div>
           <p className="font-brand text-[clamp(5rem,14vw,9.5rem)] font-extrabold leading-[0.8] tracking-[-0.02em]">£3.50</p>
-          <p className="mt-4 text-xl font-semibold">per employee, per month</p>
+          <p className="mt-4 text-xl font-semibold">for each person, each month</p>
         </div>
         <div className="max-w-xl text-lg leading-relaxed text-muted-foreground">
-          <p>Or £3.00 a month when you pay yearly. Admin accounts are free, and your first month costs nothing.</p>
+          <p>Or £3.00 a month when you pay yearly. Managers are free, and your first month costs nothing.</p>
           <p className="mt-4">
-            You only pay for active staff. Deactivate someone who leaves and they come off your bill the same day.
+            You only pay for staff who can clock in. When someone leaves, stop their account and they come off your bill the same day.
           </p>
           <Link href="/pricing" className="mt-6 inline-block font-semibold text-foreground underline decoration-2 underline-offset-4 hover:text-primary">
             Work out your monthly cost
@@ -359,11 +320,11 @@ function FinalCta() {
           <div>
             <h2 className="font-brand text-5xl font-extrabold leading-[0.95] sm:text-6xl">Set it up before the next shift.</h2>
             <p className="mt-4 max-w-xl text-lg leading-relaxed opacity-85">
-              Create your organisation, add your staff and send them your sign-in link. Cancel within the first month and you pay
-              nothing.
+              Add your shop, your team and their usual hours. They set themselves up on their own phones. Cancel within the first month
+              and you pay nothing.
             </p>
           </div>
-          <Button size="lg" asChild className="mt-8 h-12 shrink-0 bg-white px-6 text-base text-[#19183D] hover:bg-white/90 lg:mt-0">
+          <Button size="lg" asChild className="mt-8 shrink-0 bg-white text-[#19183D] hover:bg-white/90 lg:mt-0">
             <Link href="/signup">Start your free month</Link>
           </Button>
         </div>

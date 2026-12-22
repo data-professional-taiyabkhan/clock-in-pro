@@ -40,9 +40,14 @@ import {
   type EmployeeConsent,
   type InsertEmployeeConsent,
 } from "@shared/schema";
+import type { FaceTemplate } from "./lib/face/types";
 import { db } from "./db";
-import { eq, desc, and, sql, isNull, lt, gte, lte, inArray } from "drizzle-orm";
+import { eq, desc, and, getTableColumns, sql, isNull, lt, gte, lte, inArray } from "drizzle-orm";
 
+const { logoUrl: _logoUrl, wallpaperUrl: _wallpaperUrl, ...lightColumns } = getTableColumns(organizations);
+const imageAddress = (column: typeof organizations.logoUrl | typeof organizations.wallpaperUrl, kind: "logo" | "wallpaper") =>
+  sql<string | null>`case when ${column} is null then null else '/api/org/' || ${organizations.slug} || ${`/${kind}?v=`}::text || floor(extract(epoch from ${organizations.updatedAt}))::bigint end`;
+const orgColumns = { ...lightColumns, logoUrl: imageAddress(organizations.logoUrl, "logo"), wallpaperUrl: imageAddress(organizations.wallpaperUrl, "wallpaper") };
 
 export interface IStorage {
   // Organization operations
@@ -52,19 +57,21 @@ export interface IStorage {
   getAllOrganizations(): Promise<Organization[]>;
   updateOrganization(id: number, updates: Partial<Organization>): Promise<Organization>;
   deleteOrganization(id: number): Promise<void>;
-  updateOrganizationEmployeeCount(organizationId: number): Promise<void>;
+  getOrganizationImage(slug: string, kind: "logo" | "wallpaper"): Promise<string | null>;
 
   // User operations
   getUser(id: number): Promise<User | undefined>;
   getUserById(id: number): Promise<User | undefined>;
   getUserByEmail(email: string, organizationId?: number): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
-  updateUserFaceImage(userId: number, faceImageUrl: string): Promise<User>;
-  updateUserFaceEmbedding(userId: number, faceImageUrl: string | null | undefined, faceEmbedding: number[]): Promise<User>;
+  updateUserDetails(userId: number, details: Partial<Pick<User, "firstName" | "lastName" | "email">>): Promise<User>;
+  updateUserFaceEmbedding(userId: number, faceImageUrl: string | null | undefined, faceEmbedding: FaceTemplate): Promise<User>;
   updateUserPassword(userId: number, hashedPassword: string): Promise<User>;
   updateUserPin(userId: number, pinHash: string): Promise<User>;
+  markPinUsed(userId: number): Promise<void>;
   disableUserPin(userId: number): Promise<User>;
   clearUserFaceData(userId: number): Promise<User>;
+  clearFacesForOrganization(organizationId: number): Promise<void>;
   getAllEmployees(organizationId?: number): Promise<User[]>;
   getAllUsers(organizationId?: number): Promise<User[]>;
   deleteUser(id: number): Promise<void>;
@@ -79,30 +86,22 @@ export interface IStorage {
   createAttendanceRecord(record: InsertAttendanceRecord): Promise<AttendanceRecord>;
   updateAttendanceRecord(id: number, updates: Partial<AttendanceRecord>): Promise<AttendanceRecord>;
   getUserAttendanceRecords(userId: number, limit?: number): Promise<AttendanceRecord[]>;
-  getTodayAttendanceRecord(userId: number, date: string): Promise<AttendanceRecord | undefined>;
-  getAllAttendanceRecords(organizationId?: number, limit?: number): Promise<AttendanceRecord[]>;
+  getAttendanceRecord(id: number): Promise<AttendanceRecord | undefined>;
+  deleteAttendanceRecord(id: number): Promise<void>;
   getActiveAttendanceRecord(userId: number): Promise<AttendanceRecord | undefined>;
   getOpenAttendanceRecords(olderThan: Date): Promise<AttendanceRecord[]>;
 
   // Location operations
   createLocation(location: InsertLocation): Promise<Location>;
   getActiveLocations(organizationId?: number): Promise<Location[]>;
-  getLocationByPostcode(postcode: string, organizationId?: number): Promise<Location | undefined>;
   updateLocation(id: number, updates: Partial<Location>): Promise<Location>;
   deleteLocation(id: number): Promise<void>;
 
-  // Invitation operations
-  createInvitation(invitation: InsertInvitation & { token: string }): Promise<EmployeeInvitation>;
-  getInvitationByToken(token: string): Promise<EmployeeInvitation | undefined>;
-  markInvitationUsed(id: number): Promise<EmployeeInvitation>;
-  getActiveInvitations(organizationId?: number): Promise<EmployeeInvitation[]>;
-
-  // Employee location operations
-  assignEmployeeToLocation(assignment: InsertEmployeeLocation): Promise<EmployeeLocation>;
-  removeEmployeeFromLocation(userId: number, locationId: number): Promise<void>;
+  // Who works where
   getEmployeeLocations(userId: number): Promise<Location[]>;
-  getUsersAtLocation(locationId: number): Promise<User[]>;
-  getAllEmployeeLocationAssignments(organizationId?: number): Promise<(EmployeeLocation & { user: User; location: Location })[]>;
+  getEmployeeLocationPairs(organizationId: number): Promise<{ userId: number; locationId: number }[]>;
+  setEmployeeLocations(organizationId: number, userId: number, locationIds: number[], byUserId: number): Promise<void>;
+  setLocationStaff(organizationId: number, locationId: number, userIds: number[], byUserId: number): Promise<void>;
 
   // Audit logging operations
   createVerificationLog(log: InsertAttendanceVerificationLog): Promise<AttendanceVerificationLog>;
@@ -123,8 +122,6 @@ export interface IStorage {
   // Scheduling operations
   getShiftTemplatesForOrg(organizationId: number): Promise<ShiftTemplate[]>;
   getShiftTemplatesForUser(userId: number): Promise<ShiftTemplate[]>;
-  replaceShiftTemplatesForUser(organizationId: number, userId: number, rows: Omit<InsertShiftTemplate, "organizationId" | "userId">[]): Promise<ShiftTemplate[]>;
-  deleteShiftTemplatesForUser(userId: number): Promise<void>;
   getShiftsForOrg(organizationId: number, from: string, to: string): Promise<Shift[]>;
   getShiftsForUser(userId: number, from: string, to: string): Promise<Shift[]>;
   upsertShift(shift: InsertShift): Promise<Shift>;
@@ -147,50 +144,33 @@ export class DatabaseStorage implements IStorage {
   }
 
   // ─── Organization ───────────────────────────
+  // Logos and photos are stored as text and can be megabytes, and an organisation is read on nearly every request.
+  // So everywhere except getOrganizationImage, those two fields hold a short address instead of the picture.
   async createOrganization(org: InsertOrganization): Promise<Organization> {
-    const [organization] = await db
-      .insert(organizations)
-      .values(org)
-      .returning();
+    const [organization] = await db.insert(organizations).values(org).returning(orgColumns);
     return organization;
   }
 
   async getOrganization(id: number): Promise<Organization | undefined> {
-    const [org] = await db.select().from(organizations).where(eq(organizations.id, id));
+    const [org] = await db.select(orgColumns).from(organizations).where(eq(organizations.id, id));
     return org || undefined;
   }
 
   async getOrganizationBySlug(slug: string): Promise<Organization | undefined> {
-    const [org] = await db.select().from(organizations).where(eq(organizations.slug, slug));
+    const [org] = await db.select(orgColumns).from(organizations).where(eq(organizations.slug, slug));
     return org || undefined;
   }
 
+  async getOrganizationImage(slug: string, kind: "logo" | "wallpaper"): Promise<string | null> {
+    const [row] = await db
+      .select({ image: kind === "logo" ? organizations.logoUrl : organizations.wallpaperUrl })
+      .from(organizations)
+      .where(eq(organizations.slug, slug));
+    return row?.image ?? null;
+  }
+
   async getAllOrganizations(): Promise<Organization[]> {
-    const orgs = await db.select().from(organizations).orderBy(desc(organizations.createdAt));
-
-    // Update current employee count for each organization
-    const updatedOrgs = await Promise.all(
-      orgs.map(async (org: Organization) => {
-        const result = await db
-          .select({ count: sql<number>`COUNT(*)` })
-          .from(users)
-          .where(and(
-            eq(users.organizationId, org.id),
-            eq(users.isActive, true)
-          ));
-
-        const count = Number(result[0].count);
-
-        await db
-          .update(organizations)
-          .set({ currentEmployees: count })
-          .where(eq(organizations.id, org.id));
-
-        return { ...org, currentEmployees: count };
-      })
-    );
-
-    return updatedOrgs;
+    return db.select(orgColumns).from(organizations).orderBy(desc(organizations.createdAt));
   }
 
   async updateOrganization(id: number, updates: Partial<Organization>): Promise<Organization> {
@@ -203,7 +183,7 @@ export class DatabaseStorage implements IStorage {
       .update(organizations)
       .set(updateData)
       .where(eq(organizations.id, id))
-      .returning();
+      .returning(orgColumns);
     return org;
   }
 
@@ -236,20 +216,6 @@ export class DatabaseStorage implements IStorage {
     await db.delete(organizations).where(eq(organizations.id, id));
   }
 
-  async updateOrganizationEmployeeCount(organizationId: number): Promise<void> {
-    const count = await db.select({ count: sql<number>`COUNT(*)` })
-      .from(users)
-      .where(and(
-        eq(users.organizationId, organizationId),
-        eq(users.isActive, true),
-        sql`${users.role} != 'admin'`
-      ));
-
-    await db.update(organizations)
-      .set({ employeeCount: count[0].count })
-      .where(eq(organizations.id, organizationId));
-  }
-
   // ─── Users ──────────────────────────────────
   async getUser(id: number): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
@@ -275,16 +241,12 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
-  async updateUserFaceImage(userId: number, faceImageUrl: string): Promise<User> {
-    const [user] = await db
-      .update(users)
-      .set({ faceImageUrl })
-      .where(eq(users.id, userId))
-      .returning();
+  async updateUserDetails(userId: number, details: Partial<Pick<User, "firstName" | "lastName" | "email">>): Promise<User> {
+    const [user] = await db.update(users).set({ ...details, updatedAt: new Date() }).where(eq(users.id, userId)).returning();
     return user;
   }
 
-  async updateUserFaceEmbedding(userId: number, faceImageUrl: string | null | undefined, faceEmbedding: number[]): Promise<User> {
+  async updateUserFaceEmbedding(userId: number, faceImageUrl: string | null | undefined, faceEmbedding: FaceTemplate): Promise<User> {
     const updateData: Record<string, unknown> = {
       faceEmbedding,
     };
@@ -323,6 +285,10 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
+  async markPinUsed(userId: number): Promise<void> {
+    await db.update(users).set({ lastPinUsed: new Date() }).where(eq(users.id, userId));
+  }
+
   async disableUserPin(userId: number): Promise<User> {
     const [user] = await db
       .update(users)
@@ -347,6 +313,14 @@ export class DatabaseStorage implements IStorage {
       .where(eq(users.id, userId))
       .returning();
     return user;
+  }
+
+  async clearFacesForOrganization(organizationId: number): Promise<void> {
+    await db.update(users).set({ faceImageUrl: null, faceEmbedding: null, updatedAt: new Date() }).where(eq(users.organizationId, organizationId));
+    await db
+      .update(employeeConsents)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(employeeConsents.organisationId, organizationId), eq(employeeConsents.consentType, "face_biometric"), isNull(employeeConsents.revokedAt)));
   }
 
   async getAllEmployees(organizationId?: number): Promise<User[]> {
@@ -391,6 +365,7 @@ export class DatabaseStorage implements IStorage {
       .set({ isActive: false, faceEmbedding: null, faceImageUrl: null, pinHash: null, pinEnabled: false, updatedAt: new Date() })
       .where(eq(users.id, id))
       .returning();
+    await this.revokeConsent(id, "face_biometric");
     return user;
   }
 
@@ -469,28 +444,13 @@ export class DatabaseStorage implements IStorage {
       .limit(limit);
   }
 
-  async getTodayAttendanceRecord(userId: number, date: string): Promise<AttendanceRecord | undefined> {
-    const [record] = await db
-      .select()
-      .from(attendanceRecords)
-      .where(and(eq(attendanceRecords.userId, userId), eq(attendanceRecords.date, date)));
+  async getAttendanceRecord(id: number): Promise<AttendanceRecord | undefined> {
+    const [record] = await db.select().from(attendanceRecords).where(eq(attendanceRecords.id, id));
     return record || undefined;
   }
 
-  async getAllAttendanceRecords(limit: number = 50, organizationId?: number): Promise<AttendanceRecord[]> {
-    if (organizationId !== undefined) {
-      return await db
-        .select()
-        .from(attendanceRecords)
-        .where(eq(attendanceRecords.organizationId, organizationId))
-        .orderBy(desc(attendanceRecords.createdAt))
-        .limit(limit);
-    }
-    return await db
-      .select()
-      .from(attendanceRecords)
-      .orderBy(desc(attendanceRecords.createdAt))
-      .limit(limit);
+  async deleteAttendanceRecord(id: number): Promise<void> {
+    await db.delete(attendanceRecords).where(eq(attendanceRecords.id, id));
   }
 
   async getActiveAttendanceRecord(userId: number): Promise<AttendanceRecord | undefined> {
@@ -537,18 +497,6 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(locations.createdAt));
   }
 
-  async getLocationByPostcode(postcode: string, organizationId?: number): Promise<Location | undefined> {
-    const conditions = [eq(locations.postcode, postcode), eq(locations.isActive, true)];
-    if (organizationId !== undefined) {
-      conditions.push(eq(locations.organizationId, organizationId));
-    }
-    const [location] = await db
-      .select()
-      .from(locations)
-      .where(and(...conditions));
-    return location || undefined;
-  }
-
   async updateLocation(id: number, updates: Partial<Location>): Promise<Location> {
     const [location] = await db
       .update(locations)
@@ -559,72 +507,43 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteLocation(id: number): Promise<void> {
-    await db.delete(employeeLocations)
-      .where(eq(employeeLocations.locationId, id));
-
-    await db.update(attendanceRecords)
-      .set({ locationId: null })
-      .where(eq(attendanceRecords.locationId, id));
-
-    await db.delete(locations)
-      .where(eq(locations.id, id));
+    await db.transaction(async (tx: any) => {
+      await tx.delete(employeeLocations).where(eq(employeeLocations.locationId, id));
+      await tx.update(attendanceRecords).set({ locationId: null }).where(eq(attendanceRecords.locationId, id));
+      await tx.update(shiftTemplates).set({ locationId: null }).where(eq(shiftTemplates.locationId, id));
+      await tx.update(shifts).set({ locationId: null }).where(eq(shifts.locationId, id));
+      await tx.delete(locations).where(eq(locations.id, id));
+    });
   }
 
-  // ─── Invitations ────────────────────────────
-  async createInvitation(invitation: InsertInvitation & { token: string }): Promise<EmployeeInvitation> {
-    const [newInvitation] = await db
-      .insert(employeeInvitations)
-      .values(invitation)
-      .returning();
-    return newInvitation;
+  // ─── Who works where ────────────────────────
+  async getEmployeeLocationPairs(organizationId: number): Promise<{ userId: number; locationId: number }[]> {
+    return db
+      .select({ userId: employeeLocations.userId, locationId: employeeLocations.locationId })
+      .from(employeeLocations)
+      .innerJoin(users, eq(employeeLocations.userId, users.id))
+      .innerJoin(locations, eq(employeeLocations.locationId, locations.id))
+      .where(and(eq(users.organizationId, organizationId), eq(locations.organizationId, organizationId), eq(locations.isActive, true)));
   }
 
-  async getInvitationByToken(token: string): Promise<EmployeeInvitation | undefined> {
-    const [invitation] = await db
-      .select()
-      .from(employeeInvitations)
-      .where(and(eq(employeeInvitations.token, token), eq(employeeInvitations.used, false)));
-    return invitation || undefined;
+  /** Replace one person's sites. Sites of other organisations are ignored. */
+  async setEmployeeLocations(organizationId: number, userId: number, locationIds: number[], byUserId: number): Promise<void> {
+    await db.transaction(async (tx: any) => {
+      const own: { id: number }[] = await tx.select({ id: locations.id }).from(locations).where(eq(locations.organizationId, organizationId));
+      const keep = Array.from(new Set(locationIds)).filter((id) => own.some((o) => o.id === id));
+      await tx.delete(employeeLocations).where(eq(employeeLocations.userId, userId));
+      if (keep.length) await tx.insert(employeeLocations).values(keep.map((locationId) => ({ organizationId, userId, locationId, assignedById: byUserId })));
+    });
   }
 
-  async markInvitationUsed(id: number): Promise<EmployeeInvitation> {
-    const [invitation] = await db
-      .update(employeeInvitations)
-      .set({ used: true })
-      .where(eq(employeeInvitations.id, id))
-      .returning();
-    return invitation;
-  }
-
-  async getActiveInvitations(organizationId?: number): Promise<EmployeeInvitation[]> {
-    const conditions = [eq(employeeInvitations.used, false)];
-    if (organizationId !== undefined) {
-      conditions.push(eq(employeeInvitations.organizationId, organizationId));
-    }
-    return await db
-      .select()
-      .from(employeeInvitations)
-      .where(and(...conditions))
-      .orderBy(desc(employeeInvitations.createdAt));
-  }
-
-  // ─── Employee Locations ─────────────────────
-  async assignEmployeeToLocation(assignment: InsertEmployeeLocation & { organizationId?: number }): Promise<EmployeeLocation> {
-    const [employeeLocation] = await db
-      .insert(employeeLocations)
-      .values(assignment)
-      .onConflictDoNothing()
-      .returning();
-    return employeeLocation;
-  }
-
-  async removeEmployeeFromLocation(userId: number, locationId: number): Promise<void> {
-    await db
-      .delete(employeeLocations)
-      .where(and(
-        eq(employeeLocations.userId, userId),
-        eq(employeeLocations.locationId, locationId)
-      ));
+  /** Replace everyone who works at one site. People from other organisations are ignored. */
+  async setLocationStaff(organizationId: number, locationId: number, userIds: number[], byUserId: number): Promise<void> {
+    await db.transaction(async (tx: any) => {
+      const own: { id: number }[] = await tx.select({ id: users.id }).from(users).where(eq(users.organizationId, organizationId));
+      const keep = Array.from(new Set(userIds)).filter((id) => own.some((o) => o.id === id));
+      await tx.delete(employeeLocations).where(eq(employeeLocations.locationId, locationId));
+      if (keep.length) await tx.insert(employeeLocations).values(keep.map((userId) => ({ organizationId, userId, locationId, assignedById: byUserId })));
+    });
   }
 
   async getEmployeeLocations(userId: number): Promise<Location[]> {
@@ -648,71 +567,6 @@ export class DatabaseStorage implements IStorage {
       ));
 
     return result;
-  }
-
-  async getUsersAtLocation(locationId: number): Promise<User[]> {
-    const result = await db
-      .select({
-        id: users.id,
-        email: users.email,
-        firstName: users.firstName,
-        lastName: users.lastName,
-        password: users.password,
-        role: users.role,
-        organizationId: users.organizationId,
-        faceImageUrl: users.faceImageUrl,
-        faceEmbedding: users.faceEmbedding,
-        pinHash: users.pinHash,
-        pinEnabled: users.pinEnabled,
-        lastPinUsed: users.lastPinUsed,
-        isActive: users.isActive,
-        createdAt: users.createdAt,
-        updatedAt: users.updatedAt,
-      })
-      .from(employeeLocations)
-      .innerJoin(users, eq(employeeLocations.userId, users.id))
-      .where(and(
-        eq(employeeLocations.locationId, locationId),
-        eq(users.isActive, true)
-      ));
-
-    return result;
-  }
-
-  async getAllEmployeeLocationAssignments(organizationId?: number): Promise<(EmployeeLocation & { user: User; location: Location })[]> {
-    try {
-      const conditions = [
-        eq(users.isActive, true),
-        eq(locations.isActive, true)
-      ];
-
-      if (organizationId !== undefined) {
-        conditions.push(eq(users.organizationId, organizationId));
-        conditions.push(eq(locations.organizationId, organizationId));
-      }
-
-      const result = await db
-        .select()
-        .from(employeeLocations)
-        .innerJoin(users, eq(employeeLocations.userId, users.id))
-        .innerJoin(locations, eq(employeeLocations.locationId, locations.id))
-        .where(and(...conditions))
-        .orderBy(users.firstName, users.lastName);
-
-      return result.map((row: any) => ({
-        id: row.employee_locations.id,
-        userId: row.employee_locations.userId,
-        locationId: row.employee_locations.locationId,
-        assignedById: row.employee_locations.assignedById,
-        organizationId: row.employee_locations.organizationId,
-        createdAt: row.employee_locations.createdAt,
-        user: row.users,
-        location: row.locations
-      }));
-    } catch (error) {
-      console.error("Error getting employee location assignments:", error);
-      return [];
-    }
   }
 
   // ─── Verification Logs ──────────────────────
@@ -830,21 +684,6 @@ export class DatabaseStorage implements IStorage {
 
   async getShiftTemplatesForUser(userId: number): Promise<ShiftTemplate[]> {
     return db.select().from(shiftTemplates).where(eq(shiftTemplates.userId, userId));
-  }
-
-  async replaceShiftTemplatesForUser(organizationId: number, userId: number, rows: Omit<InsertShiftTemplate, "organizationId" | "userId">[]): Promise<ShiftTemplate[]> {
-    return db.transaction(async (tx: any) => {
-      await tx.delete(shiftTemplates).where(eq(shiftTemplates.userId, userId));
-      if (rows.length === 0) return [];
-      return tx
-        .insert(shiftTemplates)
-        .values(rows.map((r) => ({ ...r, organizationId, userId })))
-        .returning();
-    });
-  }
-
-  async deleteShiftTemplatesForUser(userId: number): Promise<void> {
-    await db.delete(shiftTemplates).where(eq(shiftTemplates.userId, userId));
   }
 
   async getShiftsForOrg(organizationId: number, from: string, to: string): Promise<Shift[]> {

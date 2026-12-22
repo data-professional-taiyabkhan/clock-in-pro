@@ -24,28 +24,20 @@ const rateLimitStore = new Map<string, RateLimitEntry>();
 
 // Default rate limit configurations
 const RATE_LIMITS = {
-  // Face verification: 5 attempts per 5 minutes
+  // Failed face checks: 8 in 10 minutes, then a 5-minute wait (a PIN still works meanwhile)
   faceVerification: {
-    windowMs: 5 * 60 * 1000, // 5 minutes
-    maxAttempts: 5,
-    blockDurationMs: 15 * 60 * 1000, // 15 minutes
+    windowMs: 10 * 60 * 1000,
+    maxAttempts: 8,
+    blockDurationMs: 5 * 60 * 1000,
     skipSuccessfulRequests: true
   },
   
-  // PIN verification: 5 attempts per 15 minutes
+  // Wrong PINs: 5 in 15 minutes, then a 10-minute wait. Guessing a 4-digit PIN would still take over a month.
   pinVerification: {
-    windowMs: 15 * 60 * 1000, // 15 minutes
+    windowMs: 15 * 60 * 1000,
     maxAttempts: 5,
-    blockDurationMs: 30 * 60 * 1000, // 30 minutes
+    blockDurationMs: 10 * 60 * 1000,
     skipSuccessfulRequests: true
-  },
-  
-  // PIN setup: 3 attempts per hour
-  pinSetup: {
-    windowMs: 60 * 60 * 1000, // 1 hour
-    maxAttempts: 3,
-    blockDurationMs: 2 * 60 * 60 * 1000, // 2 hours
-    skipSuccessfulRequests: false
   },
   
   // General API: 100 requests per 15 minutes
@@ -92,7 +84,6 @@ const RATE_LIMITS = {
 const RATE_LIMIT_LABELS: Record<string, string> = {
   faceVerification: "face verification",
   pinVerification: "PIN",
-  pinSetup: "PIN setup",
   general: "request",
   signIn: "sign-in",
   signup: "signup",

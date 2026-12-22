@@ -96,10 +96,10 @@ export async function createCheckoutSession(opts: { org: Organization; admin: Us
           }
         : {}),
     },
-    // Checkout can only show quantity 1, so spell out how seats are really billed
+    // Checkout needs at least one person, so say how it's really counted
     custom_text: {
       submit: {
-        message: `You pay £${PRICE_PER_SEAT[opts.plan].toFixed(2)} per active employee per month${opts.plan === "annual" ? ", billed yearly" : ""}, starting after your free month. Admin seats are free, and the number of seats updates automatically as you add or remove staff.`,
+        message: `You pay £${PRICE_PER_SEAT[opts.plan].toFixed(2)} a month for each member of staff who can clock in${opts.plan === "annual" ? ", billed once a year" : ""}, starting after your free month. Managers are free. The number updates by itself as people join and leave.`,
       },
     },
     success_url: `${opts.baseUrl}/?billing=success`,

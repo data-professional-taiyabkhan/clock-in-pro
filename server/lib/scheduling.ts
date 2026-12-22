@@ -5,7 +5,8 @@
  * row for a specific date overrides the contract for that date (or cancels it).
  */
 import type { AttendanceRecord, Shift, ShiftTemplate } from "@shared/schema";
-import { dateRange, localWeekday, zonedTimeToUtc, DEFAULT_TZ } from "./time";
+import { MAX_SHIFT_HOURS, wholeMinutes } from "@shared/attendance";
+import { dateRange, localDateKey, localWeekday, zonedTimeToUtc, DEFAULT_TZ } from "./time";
 
 export interface ResolvedShift {
   userId: number;
@@ -42,11 +43,10 @@ export interface DayCell {
   records: AttendanceRecord[];
 }
 
-function templateApplies(t: ShiftTemplate, date: string): boolean {
-  if (t.effectiveFrom && date < t.effectiveFrom) return false;
-  if (t.effectiveTo && date > t.effectiveTo) return false;
-  return true;
-}
+/** The first day a usual day counts for: the day it was put in, unless it says otherwise. */
+export const templateStart = (t: ShiftTemplate, tz: string) => t.effectiveFrom ?? (t.createdAt ? localDateKey(new Date(t.createdAt), tz) : "0000-01-01");
+
+const templateApplies = (t: ShiftTemplate, date: string, tz: string) => date >= templateStart(t, tz) && (!t.effectiveTo || date <= t.effectiveTo);
 
 /** Build the UTC start/end for a shift on a date; end <= start means it finishes the next day. */
 export function shiftInstants(date: string, startTime: string, endTime: string, tz: string) {
@@ -78,7 +78,7 @@ export function resolveShift(userId: number, date: string, templates: ShiftTempl
     };
   }
   const weekday = localWeekday(zonedTimeToUtc(date, "12:00", tz), tz);
-  const template = templates.find((t) => t.userId === userId && t.dayOfWeek === weekday && templateApplies(t, date));
+  const template = templates.find((t) => t.userId === userId && t.dayOfWeek === weekday && templateApplies(t, date, tz));
   if (!template) return null;
   const { startsAt, endsAt, overnight } = shiftInstants(date, template.startTime, template.endTime, tz);
   return {
@@ -96,45 +96,35 @@ export function resolveShift(userId: number, date: string, templates: ShiftTempl
   };
 }
 
-/** Compare attendance records for a date against the scheduled shift. */
+/** Compare a day's clock-ins with the shift. Counted in whole minutes, the way the times are shown. */
 export function evaluateShift(shift: ResolvedShift | null, records: AttendanceRecord[], graceMinutes: number, now = new Date()): ShiftEvaluation | null {
-  const sorted = [...records].sort((a, b) => new Date(a.clockInTime).getTime() - new Date(b.clockInTime).getTime());
+  const at = (d: Date | string) => new Date(d).getTime();
+  const longest = MAX_SHIFT_HOURS * 3600 * 1000;
+  const sorted = [...records].sort((a, b) => at(a.clockInTime) - at(b.clockInTime));
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
   const workedMinutes = sorted.reduce((sum, r) => {
-    const end = r.clockOutTime ? new Date(r.clockOutTime).getTime() : Math.min(now.getTime(), new Date(r.clockInTime).getTime() + 14 * 3600 * 1000);
-    return sum + Math.max(0, Math.round((end - new Date(r.clockInTime).getTime()) / 60000));
+    const end = r.clockOutTime ? at(r.clockOutTime) : Math.min(now.getTime(), at(r.clockInTime) + longest);
+    return sum + Math.max(0, wholeMinutes(end) - wholeMinutes(at(r.clockInTime)));
   }, 0);
-  const onShiftNow = !!last && !last.clockOutTime && now.getTime() - new Date(last.clockInTime).getTime() < 14 * 3600 * 1000;
   const base = {
     lateMinutes: 0,
     leftEarlyMinutes: 0,
-    onShiftNow,
+    onShiftNow: !!last && !last.clockOutTime && now.getTime() - at(last.clockInTime) < longest,
     clockInAt: first ? new Date(first.clockInTime).toISOString() : null,
     clockOutAt: last?.clockOutTime ? new Date(last.clockOutTime).toISOString() : null,
     workedMinutes,
   };
 
-  if (!shift || shift.status === "cancelled") {
-    return sorted.length ? { ...base, status: "unscheduled" } : null;
-  }
+  if (!shift || shift.status === "cancelled") return sorted.length ? { ...base, status: "unscheduled" } : null;
 
-  const start = new Date(shift.startsAt).getTime();
-  const end = new Date(shift.endsAt).getTime();
-  const graceMs = graceMinutes * 60000;
+  const start = wholeMinutes(at(shift.startsAt));
+  if (!first) return { ...base, status: wholeMinutes(now.getTime()) - start > graceMinutes ? "no_show" : "upcoming" };
 
-  if (!first) {
-    return { ...base, status: now.getTime() > start + graceMs ? "no_show" : "upcoming" };
-  }
-
-  const firstIn = new Date(first.clockInTime).getTime();
-  const lateMinutes = firstIn > start + graceMs ? Math.round((firstIn - start) / 60000) : 0;
-  let leftEarlyMinutes = 0;
-  if (last?.clockOutTime) {
-    const out = new Date(last.clockOutTime).getTime();
-    if (out < end - graceMs) leftEarlyMinutes = Math.round((end - out) / 60000);
-  }
-  return { ...base, status: lateMinutes > 0 ? "late" : "on_time", lateMinutes, leftEarlyMinutes };
+  const lateBy = wholeMinutes(at(first.clockInTime)) - start;
+  const earlyBy = last.clockOutTime ? wholeMinutes(at(shift.endsAt)) - wholeMinutes(at(last.clockOutTime)) : 0;
+  const lateMinutes = lateBy > graceMinutes ? lateBy : 0;
+  return { ...base, status: lateMinutes ? "late" : "on_time", lateMinutes, leftEarlyMinutes: earlyBy > graceMinutes ? earlyBy : 0 };
 }
 
 export interface RotaInput {

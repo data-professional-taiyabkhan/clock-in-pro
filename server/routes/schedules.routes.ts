@@ -2,8 +2,9 @@ import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import { requireAuth, requireAdmin } from "../auth";
 import { storage } from "../storage";
-import { weeklyContractSchema, shiftUpsertSchema, dateKey as dateKeySchema } from "@shared/schema";
+import { weeklyContractSchema, shiftUpsertSchema, dateKey as dateKeySchema, type WeeklyContract } from "@shared/schema";
 import { buildRota, statusLabel, type DayCell } from "../lib/scheduling";
+import { setUsualWeek } from "../lib/usual-week";
 import { addDays, dateRange, localDateKey, startOfWeek, DEFAULT_TZ } from "../lib/time";
 
 const rangeQuery = z.object({ from: dateKeySchema.optional(), to: dateKeySchema.optional() });
@@ -25,53 +26,42 @@ function resolveRange(q: { from?: string; to?: string }, tz: string) {
 const cellOut = (c: DayCell) => ({ shift: c.shift, evaluation: c.evaluation, label: statusLabel(c.evaluation, c.shift) });
 
 export function registerScheduleRoutes(app: Express) {
-  // ── Weekly contracts ──
+  // ── The week each person normally works ──
   app.get("/api/schedules/contracts", requireAdmin, async (req: Request, res: Response) => {
     try {
-      const rows = await storage.getShiftTemplatesForOrg(req.user!.organizationId!);
-      const contracts: Record<number, { days: any[]; effectiveFrom: string | null; effectiveTo: string | null }> = {};
-      for (const r of rows) {
-        const c = (contracts[r.userId] ??= { days: [], effectiveFrom: r.effectiveFrom ?? null, effectiveTo: r.effectiveTo ?? null });
+      const { tz } = await orgContext(req.user!.organizationId!);
+      const today = localDateKey(new Date(), tz);
+      const contracts: Record<number, WeeklyContract & { effectiveFrom: string | null; effectiveTo: string | null }> = {};
+      for (const r of await storage.getShiftTemplatesForOrg(req.user!.organizationId!)) {
+        // Only worth mentioning if it hasn't started yet. Otherwise it's just "since we put it in".
+        const later = r.effectiveFrom && r.effectiveFrom > addDays(today, 1) ? r.effectiveFrom : null;
+        const c = (contracts[r.userId] ??= { days: [], effectiveFrom: later, effectiveTo: r.effectiveTo ?? null });
+        if (!later) c.effectiveFrom = null;
         c.days.push({ dayOfWeek: r.dayOfWeek, startTime: r.startTime, endTime: r.endTime, locationId: r.locationId ?? null });
       }
       res.json({ contracts });
     } catch (error) {
-      console.error("Contracts list error:", error);
-      res.status(500).json({ message: "Failed to load contracts" });
+      console.error("Usual weeks failed to load:", error);
+      res.status(500).json({ message: "Couldn't load their usual hours" });
     }
   });
 
-  app.put("/api/schedules/contracts/:userId", requireAdmin, async (req: Request, res: Response) => {
+  const saveWeek = async (req: Request, res: Response, body: unknown) => {
     try {
-      const userId = parseInt(req.params.userId, 10);
-      const target = await storage.getUser(userId);
-      if (!target || target.organizationId !== req.user!.organizationId) return res.status(404).json({ message: "Employee not found" });
-      const data = weeklyContractSchema.parse(req.body ?? {});
-      const rows = await storage.replaceShiftTemplatesForUser(
-        req.user!.organizationId!,
-        userId,
-        data.days.map((d) => ({ dayOfWeek: d.dayOfWeek, startTime: d.startTime, endTime: d.endTime, locationId: d.locationId ?? null, effectiveFrom: data.effectiveFrom ?? null, effectiveTo: data.effectiveTo ?? null }))
-      );
-      res.json({ userId, days: rows.map((r) => ({ dayOfWeek: r.dayOfWeek, startTime: r.startTime, endTime: r.endTime, locationId: r.locationId ?? null })), effectiveFrom: data.effectiveFrom ?? null, effectiveTo: data.effectiveTo ?? null });
+      const target = await storage.getUser(Number(req.params.userId) || 0);
+      if (!target || target.organizationId !== req.user!.organizationId) return res.status(404).json({ message: "We couldn't find that person" });
+      const week = weeklyContractSchema.parse(body);
+      const { tz } = await orgContext(target.organizationId!);
+      await setUsualWeek({ id: target.id, organizationId: target.organizationId! }, week, tz, req.user!.id);
+      res.json({ userId: target.id, days: week.days });
     } catch (error) {
-      if (error instanceof z.ZodError) return res.status(400).json({ message: error.errors[0]?.message || "Invalid contract", errors: error.errors });
-      console.error("Contract save error:", error);
-      res.status(500).json({ message: "Failed to save contract" });
+      if (error instanceof z.ZodError) return res.status(400).json({ message: error.errors[0]?.message || "Check those hours" });
+      console.error("Usual week failed to save:", error);
+      res.status(500).json({ message: "Couldn't save their usual hours" });
     }
-  });
-
-  app.delete("/api/schedules/contracts/:userId", requireAdmin, async (req: Request, res: Response) => {
-    try {
-      const userId = parseInt(req.params.userId, 10);
-      const target = await storage.getUser(userId);
-      if (!target || target.organizationId !== req.user!.organizationId) return res.status(404).json({ message: "Employee not found" });
-      await storage.deleteShiftTemplatesForUser(userId);
-      res.json({ message: "Contract removed" });
-    } catch (error) {
-      console.error("Contract delete error:", error);
-      res.status(500).json({ message: "Failed to remove contract" });
-    }
-  });
+  };
+  app.put("/api/schedules/contracts/:userId", requireAdmin, (req, res) => saveWeek(req, res, req.body ?? {}));
+  app.delete("/api/schedules/contracts/:userId", requireAdmin, (req, res) => saveWeek(req, res, { days: [] }));
 
   // ── One-off shifts / overrides ──
   app.get("/api/schedules/shifts", requireAdmin, async (req: Request, res: Response) => {

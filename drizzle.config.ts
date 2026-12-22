@@ -12,6 +12,8 @@ export default defineConfig({
   out: "./migrations",
   schema: "./shared/schema.ts",
   dialect: "postgresql",
+  // Sign-in sessions belong to connect-pg-simple. Without this line, db:push offers to delete them.
+  tablesFilter: ["!user_sessions"],
   dbCredentials: {
     url: process.env.DATABASE_URL,
   },

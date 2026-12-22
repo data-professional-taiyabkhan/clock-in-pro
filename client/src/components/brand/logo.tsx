@@ -49,7 +49,7 @@ export function Logo({ size = "md", withText = true, href = "/", className }: Lo
   const content = (
     <span className={cn("group inline-flex items-center gap-2.5", className)}>
       <LogoMark size={size} className="transition-transform group-hover:-rotate-3" />
-      {withText && <span className={cn("font-brand font-extrabold leading-none tracking-[0.01em] text-foreground", s.text)}>Clock-In Pro</span>}
+      {withText && <span className={cn("whitespace-nowrap font-brand font-extrabold leading-none tracking-[0.01em] text-foreground", s.text)}>Clock-In Pro</span>}
     </span>
   );
   if (!href) return content;

@@ -1,75 +1,93 @@
 import { Link } from "wouter";
-import { Shield, Lock, Server, Eye, Trash2, Database, Users } from "lucide-react";
-import { MarketingLayout, PageHero } from "@/components/layout/marketing-layout";
-
-function Section({ icon: Icon, title, children }: { icon: any; title: string; children: React.ReactNode }) {
-  return (
-    <div className="surface p-6 transition-colors hover:border-primary/40">
-      <div className="mb-3 flex items-center gap-3">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
-          <Icon className="h-5 w-5" />
-        </div>
-        <h2 className="text-lg font-bold">{title}</h2>
-      </div>
-      <div className="space-y-2 text-sm leading-relaxed text-muted-foreground">{children}</div>
-    </div>
-  );
-}
+import { COMPANY } from "@shared/company";
+import { Reading } from "@/components/layout/marketing-layout";
 
 export default function SecurityPage() {
   return (
-    <MarketingLayout>
-      <PageHero
-        eyebrow="Security"
-        title={
-          <>
-            Security &amp; <span className="brand-gradient-text">data protection</span>
-          </>
-        }
-        subtitle="Clock-In Pro is built with security and privacy as foundations, not afterthoughts."
-      />
-      <section className="px-4 pb-24 sm:px-6">
-        <div className="mx-auto max-w-3xl space-y-5">
-          <Section icon={Lock} title="Encryption">
-            <p>All data is encrypted in transit via TLS 1.2+ and at rest. Database connections use SSL.</p>
-          </Section>
-          <Section icon={Shield} title="Biometric data handling">
-            <p>
-              Face registration stores a numeric descriptor (a list of 128 numbers), not a photo library. Detection runs in the employee's
-              browser and matching runs on our server. No images are sent to third-party face recognition services.
-            </p>
-            <p>
-              Employees can <b className="text-foreground">opt out of biometrics entirely</b> and use a secure PIN instead. Consent is recorded
-              with a timestamp, policy version and IP address.
-            </p>
-          </Section>
-          <Section icon={Eye} title="Consent and transparency">
-            <p>Before any face data is collected, employees must give explicit opt-in consent. Consent can be revoked at any time.</p>
-          </Section>
-          <Section icon={Trash2} title="Right to delete">
-            <p>Any employee can delete their face data from their settings at any time. It is permanently removed from the database.</p>
-          </Section>
-          <Section icon={Database} title="Data retention">
-            <p>Administrators can configure data retention periods per organisation. Face data and verification logs are purged after the configured period.</p>
-          </Section>
-          <Section icon={Server} title="Infrastructure">
-            <p>Clock-In Pro runs on managed cloud infrastructure with automatic patching and a managed PostgreSQL database with automated backups.</p>
-            <ul className="mt-2 list-inside list-disc space-y-1">
-              <li>Session-based authentication with secure, HTTP-only cookies</li>
-              <li>Passwords hashed with bcrypt</li>
-              <li>Rate limiting on verification endpoints</li>
-              <li>Device fingerprinting and anomaly flags on clock-in attempts</li>
+    <Reading
+      title="How we look after your team's data"
+      intro={<p>You're trusting us with people's hours and, if they choose it, their faces. Here's exactly what happens to both, and what we can't promise.</p>}
+      sections={[
+        {
+          id: "face-check",
+          title: "The face check",
+          body: (
+            <>
+              <p>When someone clocks in with their face, the phone finds it and asks them to look straight ahead, then turn their head. It sends two pictures to our server. The server checks that:</p>
+              <ul>
+                <li>it's a real person, not a photo or an ID card held up to the camera</li>
+                <li>the whole face can be seen, with nothing in front of it</li>
+                <li>it's the same person who set up the account</li>
+                <li>the phone is inside your boundary</li>
+              </ul>
+              <p>Then the pictures are thrown away. They're never saved, and never sent to another company. What we keep from set-up is a list of numbers that describes the face. You can't turn it back into a photo.</p>
+            </>
+          ),
+        },
+        {
+          id: "limits",
+          title: "What it can't promise",
+          body: (
+            <>
+              <p>No face check is perfect. It will sometimes turn away the right person, usually because it's too dark, and that's what the PIN is for. We don't claim it would stop somebody very determined with a good video of a colleague.</p>
+              <p>That's why it isn't the only check. A clock-in also has to come from inside your boundary, and anything unusual, like clocking out a long way from work, is flagged for you to look at.</p>
+            </>
+          ),
+        },
+        {
+          id: "choice",
+          title: "A real choice for staff",
+          body: (
+            <>
+              <p>Nobody is made to use their face. The first time they open Clock-In Pro, staff choose between a face check and a PIN, shown side by side. If they pick their face, they read what we keep and agree to it first.</p>
+              <p>They can switch whenever they like. Deleting their face takes one tap in their own settings, and it's gone from our database straight away. If you'd rather not use faces at all, you can turn the face check off for everyone.</p>
+            </>
+          ),
+        },
+        {
+          id: "employers",
+          title: "If you're the employer",
+          body: (
+            <>
+              <p>Checking who someone is from their face is specially protected by UK data protection law. As the employer, a few things are yours to do before your team starts using it:</p>
+              <ol>
+                <li>Write down why you want it, what could go wrong, and why it's worth it. This is called a data protection impact assessment, and the regulator has <a href="https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/accountability-and-governance/guide-to-accountability-and-governance/data-protection-impact-assessments/" target="_blank" rel="noreferrer">a guide and a form</a>.</li>
+                <li>Tell your team what it does, and that a PIN is just as good. Don't treat anyone differently for choosing the PIN.</li>
+                <li>Read the regulator's page on <a href="https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/employment/monitoring-workers/can-we-use-biometric-data-for-time-and-attendance-control-and-monitoring/" target="_blank" rel="noreferrer">using faces and fingerprints for timekeeping</a>.</li>
+              </ol>
+              <p>If that sounds like more than you want to take on, start with PINs. Everything else works the same.</p>
+            </>
+          ),
+        },
+        {
+          id: "accounts",
+          title: "Keeping accounts safe",
+          body: (
+            <ul>
+              <li>Managers confirm every sign-in with a code sent to their email, because they can see everyone's hours.</li>
+              <li>Passwords and PINs are scrambled before they're saved. Nobody can read them back, including us.</li>
+              <li>After too many wrong tries, signing in, PINs and the face check all lock for a while.</li>
+              <li>Stopping someone's account signs them out everywhere at once.</li>
+              <li>Every request is checked against the workplace it came from, and we test that one business can't reach another's records.</li>
             </ul>
-          </Section>
-          <Section icon={Users} title="Multi-tenant isolation">
-            <p>Every database query is scoped by organisation. There is no mechanism for one organisation to access another's data.</p>
-          </Section>
-          <p className="pt-4 text-center text-sm text-muted-foreground">
-            Questions? Read our <Link href="/privacy" className="text-primary hover:underline">Privacy Policy</Link> or email{" "}
-            <a href="mailto:security@clockinpro.autostrata.ai" className="text-primary hover:underline">security@clockinpro.autostrata.ai</a>.
-          </p>
-        </div>
-      </section>
-    </MarketingLayout>
+          ),
+        },
+        {
+          id: "where",
+          title: "Where it's kept",
+          body: (
+            <>
+              <p>Your data is stored in a database in London, run by Neon. The app itself runs on Railway's servers in the Netherlands. Everything is encrypted on its way between your phone, our server and the database.</p>
+              <p>The <Link href="/privacy">privacy notice</Link> lists what we keep, why, and when it's deleted.</p>
+            </>
+          ),
+        },
+        {
+          id: "report",
+          title: "Found a problem?",
+          body: <p>Tell us at <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>. We'd rather hear it from you first, and we'll write back.</p>,
+        },
+      ]}
+    />
   );
 }

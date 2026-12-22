@@ -3,13 +3,30 @@ import { hashPassword } from "../auth";
 import { storage } from "../storage";
 import { sendPasswordResetEmail } from "../lib/email";
 import { db } from "../db";
-import { passwordResetTokens, users } from "@shared/schema";
+import { passwordResetTokens, type User } from "@shared/schema";
+import { NO_PASSWORD } from "../lib/safe-user";
 import { eq, and, gte, isNull, sql } from "drizzle-orm";
 import crypto from "crypto";
 import { createRateLimitMiddleware } from "../lib/rate-limiter";
 
 /** At most this many reset emails per account per hour, so nobody can flood someone's inbox. */
 const MAX_RESET_EMAILS_PER_HOUR = 5;
+
+/** Email someone a link to choose a new password. False when it didn't go out. */
+export async function sendResetLink(user: User): Promise<boolean> {
+    const recent = await db
+        .select({ id: passwordResetTokens.id })
+        .from(passwordResetTokens)
+        .where(and(eq(passwordResetTokens.userId, user.id), gte(passwordResetTokens.createdAt, new Date(Date.now() - 60 * 60 * 1000))));
+    if (recent.length >= MAX_RESET_EMAILS_PER_HOUR) {
+        console.warn(`[password] reset email cap reached for user ${user.id}`);
+        return false;
+    }
+    const token = crypto.randomBytes(32).toString("hex");
+    await db.insert(passwordResetTokens).values({ userId: user.id, token, expiresAt: new Date(Date.now() + 60 * 60 * 1000) }); // 1 hour
+    const sent = await sendPasswordResetEmail({ to: user.email, firstName: user.firstName, token });
+    return sent.ok;
+}
 
 export function registerPasswordRoutes(app: Express) {
     // ── Forgot password ──
@@ -23,42 +40,11 @@ export function registerPasswordRoutes(app: Express) {
             // Always return 200 to avoid leaking account existence
             res.json({ message: "If an account with that email exists, we've sent a reset link." });
 
-            // Fire-and-forget: look up user and send email
-            (async () => {
-                try {
-                    const user = await storage.getUserByEmail(email);
-                    if (!user || !user.isActive) return;
-
-                    const recent = await db
-                        .select({ id: passwordResetTokens.id })
-                        .from(passwordResetTokens)
-                        .where(and(eq(passwordResetTokens.userId, user.id), gte(passwordResetTokens.createdAt, new Date(Date.now() - 60 * 60 * 1000))));
-                    if (recent.length >= MAX_RESET_EMAILS_PER_HOUR) {
-                        console.warn(`[password/forgot] reset email cap reached for user ${user.id}`);
-                        return;
-                    }
-
-                    // Generate secure token
-                    const token = crypto.randomBytes(32).toString("hex");
-                    const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
-
-                    // Store token
-                    await db.insert(passwordResetTokens).values({
-                        userId: user.id,
-                        token,
-                        expiresAt,
-                    });
-
-                    // Send email
-                    await sendPasswordResetEmail({
-                        to: user.email,
-                        firstName: user.firstName,
-                        token,
-                    });
-                } catch (err) {
-                    console.error("[password/forgot] background error:", err);
-                }
-            })();
+            // Look the account up afterwards, so the reply takes just as long whether it exists or not
+            storage
+                .getUserByEmail(String(email).trim().toLowerCase())
+                .then((user) => (user?.isActive && user.password !== NO_PASSWORD ? sendResetLink(user) : undefined))
+                .catch((err) => console.error("[password/forgot] background error:", err));
         } catch (error) {
             console.error("Forgot password error:", error);
             res.status(500).json({ message: "Something went wrong" });
@@ -73,8 +59,8 @@ export function registerPasswordRoutes(app: Express) {
                 return res.status(400).json({ message: "Token and new password are required" });
             }
 
-            if (newPassword.length < 6) {
-                return res.status(400).json({ message: "Password must be at least 6 characters" });
+            if (String(newPassword).length < 8) {
+                return res.status(400).json({ message: "Use at least 8 characters" });
             }
 
             // Find valid token (unused + unexpired)
@@ -88,7 +74,8 @@ export function registerPasswordRoutes(app: Express) {
                     )
                 );
 
-            if (!resetToken) {
+            // Set-up links live in the same table but only work on their own page
+            if (!resetToken || resetToken.token.startsWith("s-")) {
                 return res.status(400).json({ message: "Invalid or expired reset link" });
             }
 

@@ -23,7 +23,20 @@ async function comparePasswords(supplied: string, stored: string): Promise<boole
   return bcrypt.compare(supplied, stored);
 }
 
+/** Start a signed-in session. Always a new one, so a session id someone planted earlier is worthless. */
+export function signIn(req: Request, userId: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    req.session.regenerate((error) => {
+      if (error) return reject(error);
+      (req.session as any).userId = userId;
+      req.session.save((e) => (e ? reject(e) : resolve()));
+    });
+  });
+}
+
 export function setupAuth(app: Express) {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret && process.env.NODE_ENV === "production") throw new Error("SESSION_SECRET is not set");
   const PgStore = connectPgSimple(session);
 
   app.use(session({
@@ -31,9 +44,9 @@ export function setupAuth(app: Express) {
       pool: pool,                    // Use the existing DB pool
       tableName: "user_sessions",    // Table name for sessions
       createTableIfMissing: true,    // Auto-create table on first run
-      pruneSessionInterval: 60 * 15, // Clean expired sessions every 15 min
+      pruneSessionInterval: 60 * 60 * 6, // Every 6 hours: each run wakes the database, and it is billed by the hour
     }),
-    secret: process.env.SESSION_SECRET || "your-secret-key-here",
+    secret: secret || "local-development-only",
     resave: false,
     saveUninitialized: false,
     cookie: {
@@ -48,7 +61,11 @@ export function setupAuth(app: Express) {
   app.use((req: any, res, next) => {
     if (req.session?.userId) {
       storage.getUser(req.session.userId).then(user => {
-        req.user = user;
+        // Someone whose account has been stopped is signed out everywhere, straight away
+        req.user = user?.isActive ? user : undefined;
+        // The first visit of a day starts the 30 days again, so people who use it stay signed in
+        const today = new Date().toISOString().slice(0, 10);
+        if (req.user && req.session.seen !== today) req.session.seen = today;
         next();
       }).catch(() => next());
     } else {

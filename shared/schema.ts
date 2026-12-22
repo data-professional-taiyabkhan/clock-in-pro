@@ -14,6 +14,7 @@ import {
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { isEasyPin } from "./pin";
 
 // ──────────────────────────────────────────────
 // Organizations
@@ -45,6 +46,8 @@ export const organizations = pgTable("organizations", {
   // Scheduling / lateness
   latenessGraceMinutes: integer("lateness_grace_minutes").default(5),
   timezone: varchar("timezone").default("Europe/London"),
+  /** The workplace decides whether faces are used at all. Each person still chooses for themselves. */
+  faceCheck: boolean("face_check").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -70,6 +73,7 @@ export type OrganizationBranding = z.infer<typeof organizationBrandingSchema>;
 export const organizationSettingsSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   latenessGraceMinutes: z.number().int().min(0).max(240).optional(),
+  faceCheck: z.boolean().optional(),
   timezone: z
     .string()
     .refine((tz) => {
@@ -138,7 +142,10 @@ export const attendanceRecords = pgTable("attendance_records", {
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
-});
+}, (t) => ({
+  orgDateIdx: index("attendance_records_org_date_idx").on(t.organizationId, t.date),
+  userTimeIdx: index("attendance_records_user_time_idx").on(t.userId, t.clockInTime),
+}));
 
 // ──────────────────────────────────────────────
 // Attendance Verification Logs
@@ -542,32 +549,18 @@ export const registerSchema = insertUserSchema.extend({
 
 // Signup schema (public org + admin creation)
 export const signupSchema = z.object({
-  orgName: z.string().min(2, "Organisation name must be at least 2 characters"),
-  slug: z.string().min(2).max(50).regex(/^[a-z0-9-]+$/, "Slug must contain only lowercase letters, numbers, and hyphens"),
-  email: z.string().email(),
-  password: z.string().min(8, "Password must be at least 8 characters"),
-  confirmPassword: z.string().min(8),
-  firstName: z.string().min(1, "First name is required"),
-  lastName: z.string().min(1, "Last name is required"),
+  orgName: z.string().trim().min(2, "Enter your business name").max(80, "That business name is too long"),
+  slug: z.string().trim().toLowerCase().min(2, "That sign-in link is too short").max(50, "That sign-in link is too long").regex(/^[a-z0-9-]+$/, "The sign-in link can only have small letters, numbers and hyphens"),
+  email: z.string().trim().toLowerCase().email("Check your email address"),
+  password: z.string().min(8, "Use at least 8 characters for your password").max(200),
+  firstName: z.string().trim().min(1, "Enter your first name").max(60),
+  lastName: z.string().trim().min(1, "Enter your last name").max(60),
   plan: z.enum(["monthly", "annual"]).optional(),
-}).refine(data => data.password === data.confirmPassword, {
-  message: "Passwords don't match",
-  path: ["confirmPassword"],
-});
-
-// Password change schema
-export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(6),
-  newPassword: z.string().min(6),
-  confirmPassword: z.string().min(6),
-}).refine(data => data.newPassword === data.confirmPassword, {
-  message: "New passwords don't match",
-  path: ["confirmPassword"],
 });
 
 // PIN setup schema
 export const setupPinSchema = z.object({
-  pin: z.string().min(4, "PIN must be at least 4 digits").max(8, "PIN can be at most 8 digits").regex(/^\d+$/, "PIN must contain only digits"),
+  pin: z.string().regex(/^\d{4,8}$/, "A PIN is 4 to 8 numbers").refine((pin) => !isEasyPin(pin), "That one's too easy to guess. Pick another."),
   confirmPin: z.string().min(4).max(8),
 }).refine(data => data.pin === data.confirmPin, {
   message: "PINs don't match",

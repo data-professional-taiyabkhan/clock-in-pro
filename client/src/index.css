@@ -3,96 +3,77 @@
 @tailwind utilities;
 
 /*
-  Clock-In Pro design tokens.
-  Colours are HSL channel triplets so Tailwind can apply opacity modifiers
-  (bg-primary/10). Light is the default; `.dark` on <html> switches the palette.
+  Clock-In Pro design tokens. The light theme is the morning shift, the dark theme the night shift.
+    ink     indigo, for type and the main buttons
+    fence   the green boundary from the logo: on site, on time, done
+    late    amber
+    paper   the time card
+  Colours are HSL triplets so Tailwind can apply opacity (bg-primary/10). `.dark` on <html> switches the palette.
 */
 :root {
-  --background: 220 25% 98%;
-  --foreground: 228 22% 10%;
+  --background: 223 47% 97%;
+  --foreground: 242 44% 17%;
   --card: 0 0% 100%;
-  --card-foreground: 228 22% 10%;
+  --card-foreground: 242 44% 17%;
   --popover: 0 0% 100%;
-  --popover-foreground: 228 22% 10%;
-  --primary: 243 76% 58%;
+  --popover-foreground: 242 44% 17%;
+  --primary: 243 55% 32%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 226 30% 95%;
-  --secondary-foreground: 228 20% 16%;
-  --muted: 226 25% 95%;
-  --muted-foreground: 228 10% 44%;
-  --accent: 243 80% 96%;
-  --accent-foreground: 243 60% 34%;
-  --destructive: 0 72% 51%;
+  --secondary: 225 41% 91%;
+  --secondary-foreground: 242 44% 17%;
+  --muted: 225 41% 94%;
+  --muted-foreground: 232 15% 38%;
+  --accent: 225 45% 92%;
+  --accent-foreground: 242 44% 17%;
+  --destructive: 354 72% 42%;
   --destructive-foreground: 0 0% 100%;
-  --success: 152 65% 34%;
+  --success: 160 84% 25%;
   --success-foreground: 0 0% 100%;
-  --warning: 36 92% 46%;
+  --warning: 29 95% 33%;
   --warning-foreground: 0 0% 100%;
-  --info: 205 90% 46%;
+  --info: 214 80% 38%;
   --info-foreground: 0 0% 100%;
-  --border: 226 20% 90%;
-  --input: 226 20% 86%;
-  --ring: 243 76% 58%;
-  --brand-from: 243 76% 58%;
-  --brand-to: 268 80% 62%;
-  --chart-1: 243 76% 58%;
-  --chart-2: 152 65% 38%;
-  --chart-3: 36 92% 50%;
-  --chart-4: 205 90% 48%;
-  --chart-5: 330 70% 55%;
-  --sidebar-background: 0 0% 100%;
-  --sidebar-foreground: 228 22% 10%;
-  --sidebar-primary: 243 76% 58%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 226 25% 95%;
-  --sidebar-accent-foreground: 228 20% 16%;
-  --sidebar-border: 226 20% 90%;
-  --sidebar-ring: 243 76% 58%;
+  --border: 229 32% 87%;
+  --input: 229 24% 74%;
+  --ring: 243 55% 45%;
+  --lp-ink: 243 55% 32%;
+  --lp-fence: 160 84% 30%;
+  --lp-late: 32 95% 38%;
+  --lp-paper: 42 45% 90%;
   --radius: 0.75rem;
   color-scheme: light;
 }
 
 .dark {
-  --background: 240 12% 5%;
-  --foreground: 220 20% 96%;
-  --card: 240 10% 8%;
-  --card-foreground: 220 20% 96%;
-  --popover: 240 10% 9%;
-  --popover-foreground: 220 20% 96%;
-  --primary: 239 84% 68%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 240 8% 14%;
-  --secondary-foreground: 220 15% 90%;
-  --muted: 240 8% 13%;
-  --muted-foreground: 230 8% 62%;
-  --accent: 240 8% 15%;
-  --accent-foreground: 220 15% 92%;
-  --destructive: 0 70% 56%;
-  --destructive-foreground: 0 0% 100%;
-  --success: 152 60% 45%;
-  --success-foreground: 0 0% 100%;
-  --warning: 38 92% 56%;
-  --warning-foreground: 30 50% 8%;
-  --info: 205 90% 60%;
-  --info-foreground: 0 0% 100%;
-  --border: 240 8% 16%;
-  --input: 240 8% 17%;
-  --ring: 239 84% 68%;
-  --brand-from: 232 90% 66%;
-  --brand-to: 268 85% 70%;
-  --chart-1: 239 84% 68%;
-  --chart-2: 152 60% 48%;
-  --chart-3: 38 92% 58%;
-  --chart-4: 205 90% 62%;
-  --chart-5: 330 70% 62%;
-  --sidebar-background: 240 10% 8%;
-  --sidebar-foreground: 220 20% 96%;
-  --sidebar-primary: 239 84% 68%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 240 8% 13%;
-  --sidebar-accent-foreground: 220 15% 92%;
-  --sidebar-border: 240 8% 16%;
-  --sidebar-ring: 239 84% 68%;
+  --background: 231 55% 12%;
+  --foreground: 234 100% 96%;
+  --card: 231 49% 16%;
+  --card-foreground: 234 100% 96%;
+  --popover: 231 48% 18%;
+  --popover-foreground: 234 100% 96%;
+  --primary: 244 100% 86%;
+  --primary-foreground: 231 55% 12%;
+  --secondary: 231 42% 23%;
+  --secondary-foreground: 234 100% 96%;
+  --muted: 231 47% 18%;
+  --muted-foreground: 232 24% 74%;
+  --accent: 231 42% 24%;
+  --accent-foreground: 234 100% 96%;
+  --destructive: 353 90% 74%;
+  --destructive-foreground: 231 55% 12%;
+  --success: 153 66% 55%;
+  --success-foreground: 231 55% 12%;
+  --warning: 38 92% 60%;
+  --warning-foreground: 231 55% 12%;
+  --info: 208 92% 72%;
+  --info-foreground: 231 55% 12%;
+  --border: 231 38% 27%;
+  --input: 231 30% 42%;
+  --ring: 153 66% 55%;
+  --lp-ink: 244 100% 85%;
+  --lp-fence: 153 66% 55%;
+  --lp-late: 38 92% 58%;
+  --lp-paper: 42 40% 88%;
   color-scheme: dark;
 }
 
@@ -106,10 +87,11 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
-  h1, h2, h3, h4 {
-    @apply tracking-tight;
+  /* Fingers need room: nothing you tap is smaller than this on a phone */
+  button, a, input, select, textarea, [role="tab"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
   }
   ::selection {
     @apply bg-primary/20;
@@ -130,33 +112,19 @@
 }
 
 @layer utilities {
-  .brand-gradient {
-    background-image: linear-gradient(135deg, hsl(var(--brand-from)) 0%, hsl(var(--brand-to)) 100%);
-  }
-  .brand-gradient-text {
-    background-image: linear-gradient(90deg, hsl(var(--brand-from)) 0%, hsl(var(--brand-to)) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .glass {
-    @apply bg-card/70 backdrop-blur-xl border border-border/60;
-  }
-  .surface {
-    @apply bg-card border border-border rounded-2xl shadow-sm;
-  }
-  .glow-bg {
-    background-image:
-      radial-gradient(60% 50% at 20% 0%, hsl(var(--brand-from) / 0.18) 0%, transparent 60%),
-      radial-gradient(50% 40% at 85% 10%, hsl(var(--brand-to) / 0.14) 0%, transparent 60%);
-  }
   .font-brand {
-    font-family: "Big Shoulders Display", "Inter", ui-sans-serif, system-ui, sans-serif;
-    font-feature-settings: normal;
+    font-family: "Big Shoulders Display Variable", "Arial Narrow", ui-sans-serif, system-ui, sans-serif;
   }
   .font-reading {
-    font-family: "Instrument Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
-    font-feature-settings: normal;
+    font-family: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  }
+  /* Cut long names short without cutting the tails off their letters */
+  .one-line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-block: 0.14em;
+    margin-block: -0.14em;
   }
   .animate-fade-in {
     animation: fadeIn 0.3s ease-out both;
@@ -166,35 +134,6 @@
   }
 }
 
-/* Marketing pages: the light theme is the morning shift, the dark theme the night shift. */
-.lp {
-  --background: 223 47% 97%;
-  --foreground: 242 44% 17%;
-  --card: 0 0% 100%;
-  --card-foreground: 242 44% 17%;
-  --muted: 225 41% 94%;
-  --muted-foreground: 232 15% 38%;
-  --border: 229 32% 88%;
-  --lp-ink: 243 55% 32%;
-  --lp-fence: 160 84% 30%;
-  --lp-late: 32 95% 38%;
-  --lp-paper: 42 45% 90%;
-  background-color: hsl(var(--background));
-  color: hsl(var(--foreground));
-}
-.dark .lp {
-  --background: 231 55% 12%;
-  --foreground: 234 100% 96%;
-  --card: 231 49% 16%;
-  --card-foreground: 234 100% 96%;
-  --muted: 231 47% 18%;
-  --muted-foreground: 232 24% 74%;
-  --border: 231 42% 26%;
-  --lp-ink: 244 100% 85%;
-  --lp-fence: 153 66% 55%;
-  --lp-late: 38 92% 58%;
-  --lp-paper: 42 40% 88%;
-}
 /* Sky behind the 3D street: dawn by day, a starry sky by night */
 .lp-sky {
   background:
@@ -225,9 +164,30 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Face check: the chasing ring, the turn arrows, and the logo's clock hands swinging into a tick */
+.fc-chase { animation: fcChase 1.1s linear infinite; }
+.fc-arrow { animation: fcArrow 1s ease-in-out infinite; }
+.fc-pop { transform-origin: 60px 60px; animation: fcPop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.fc-hand-short { transform-origin: 60px 66px; animation: fcShort 0.75s 0.15s cubic-bezier(0.3, 1.3, 0.5, 1) both; }
+.fc-hand-long { transform-origin: 60px 66px; animation: fcLong 0.85s 0.15s cubic-bezier(0.3, 1.15, 0.5, 1) both; }
+@keyframes fcChase { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
+@keyframes fcArrow { 0%, 100% { opacity: 0.25; } 45% { opacity: 1; } }
+@keyframes fcPop { from { transform: scale(0.3); } to { transform: scale(1); } }
+@keyframes fcShort { from { transform: rotate(0); } to { transform: rotate(-45deg); } }
+@keyframes fcLong { from { transform: rotate(0); } to { transform: rotate(403deg); } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* The poster is the only thing on the page while it prints */
+.print-only { display: none; }
+@media print {
+  @page { size: A4; margin: 10mm; }
+  .printing body > *:not(.print-only) { display: none !important; }
+  .printing .print-only { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .printing, .printing body { background: #fff !important; color-scheme: light !important; }
 }

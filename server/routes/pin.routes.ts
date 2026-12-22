@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { requireAuth } from "../auth";
 import { storage } from "../storage";
-import { setupPinSchema, verifyPinSchema, consentSchema } from "@shared/schema";
+import { setupPinSchema, consentSchema } from "@shared/schema";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 
@@ -19,30 +19,6 @@ export function registerPinRoutes(app: Express) {
                 return res.status(400).json({ message: error.errors[0]?.message || "Invalid PIN data", errors: error.errors });
             }
             res.status(500).json({ message: "Failed to set PIN" });
-        }
-    });
-
-    // ── Verify PIN (for clock-in/out) ──
-    app.post("/api/user/verify-pin", requireAuth, async (req: Request, res: Response) => {
-        try {
-            const { pin } = verifyPinSchema.parse(req.body);
-            const user = await storage.getUser(req.user!.id);
-            if (!user || !user.pinHash || !user.pinEnabled) {
-                return res.status(400).json({ message: "PIN not set up. Please set a PIN first." });
-            }
-
-            const isValid = await bcrypt.compare(pin, user.pinHash);
-            if (!isValid) {
-                return res.status(401).json({ message: "Invalid PIN" });
-            }
-
-            // Update last PIN used timestamp
-            await storage.updateUserPin(user.id, user.pinHash); // Refreshes updatedAt
-
-            res.json({ verified: true });
-        } catch (error) {
-            console.error("PIN verify error:", error);
-            res.status(500).json({ message: "PIN verification failed" });
         }
     });
 
