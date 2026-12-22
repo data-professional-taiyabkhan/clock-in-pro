@@ -202,6 +202,14 @@ function Billing() {
   const checkout = useCheckout();
   const portal = usePortal();
   if (!b) return <Skeleton className="mt-6 h-48 w-full" />;
+  if (b.reason === "free") {
+    return (
+      <div className="pt-6">
+        <p className="font-brand text-[2.4rem] font-extrabold leading-[1.02]">Free for now</p>
+        <p className="mt-2 max-w-xl text-[17px] leading-relaxed text-muted-foreground">You're not paying anything, and we don't have a card for you. If we start charging, we'll email you at least 30 days before. Nothing is ever taken unless you add a card yourself.</p>
+      </div>
+    );
+  }
   if (!b.stripeConfigured) return <p className="pt-6 text-base text-muted-foreground">Payments aren't switched on for this copy of Clock-In Pro.</p>;
 
   const plan: Plan = b.plan ?? "monthly";

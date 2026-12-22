@@ -2,7 +2,9 @@
  * Stripe billing helpers shared by signup, the billing routes, webhooks,
  * the entitlement middleware and background jobs.
  *
- * Model: every organisation gets a 30-day free month. A card is collected at
+ * Until CHARGING_FROM is set, Clock-In Pro is free: nobody is asked for a card and nothing runs out.
+ *
+ * Once it's set: every organisation gets a 30-day free month. A card is collected at
  * signup through Stripe Checkout (subscription mode with a trial), so billing
  * starts automatically on day 31 for each active employee. Admin seats are free.
  */
@@ -17,6 +19,25 @@ export const PRICE_PER_SEAT: Record<Plan, number> = { monthly: 3.5, annual: 3.0 
 /** Subscription statuses that keep the organisation usable. past_due is tolerated while Stripe retries. */
 export const ENTITLED_STATUSES = ["active", "trialing", "past_due"];
 const STRIPE_API_VERSION = "2026-04-22.dahlia";
+
+/** The day customers start paying, from the CHARGING_FROM setting (2027-03-01, say). See "Starting to charge" in the README. */
+const CHARGING_FROM = ((day?: string) => {
+  if (!day) return null;
+  const date = new Date(`${day}T00:00:00Z`);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day) && !isNaN(date.getTime())) return date;
+  console.error(`[billing] CHARGING_FROM should be a date like 2027-03-01, not "${day}". Nobody is being charged.`);
+  return null;
+})(process.env.CHARGING_FROM?.trim());
+
+export const chargingFrom = () => CHARGING_FROM;
+export const isCharging = () => CHARGING_FROM !== null;
+
+/** When this organisation's free time runs out: its own free month, but never before the day we start charging. */
+export function freeUntil(org: Pick<Organization, "trialEndsAt">): Date | null {
+  if (!CHARGING_FROM) return null;
+  const own = org.trialEndsAt ? new Date(org.trialEndsAt) : CHARGING_FROM;
+  return own > CHARGING_FROM ? own : CHARGING_FROM;
+}
 
 let stripeClient: Stripe | null | undefined;
 
@@ -67,11 +88,11 @@ export async function ensureBillingCustomer(org: Organization, admin: User): Pro
 
 /**
  * Create a Checkout session that collects a card and starts a subscription whose
- * trial ends when the organisation's free month ends. Returns null when Stripe
- * is not configured (local development).
+ * trial ends when the organisation's free month ends. Returns null while it's free
+ * for everyone, or when Stripe is not configured (local development).
  */
 export async function createCheckoutSession(opts: { org: Organization; admin: User; plan: Plan; baseUrl: string }): Promise<string | null> {
-  const stripe = await getStripe();
+  const stripe = isCharging() ? await getStripe() : null;
   if (!stripe) return null;
   const priceId = getPriceId(opts.plan);
   if (!priceId) throw new Error(`Stripe price for the ${opts.plan} plan is not configured`);
@@ -79,7 +100,7 @@ export async function createCheckoutSession(opts: { org: Organization; admin: Us
   const customerId = await ensureBillingCustomer(opts.org, opts.admin);
   // Checkout requires quantity >= 1; the seat sync job corrects it afterwards.
   const quantity = Math.max(1, await storage.getActiveEmployeeCount(opts.org.id));
-  const trialDays = trialDaysRemaining(opts.org.trialEndsAt);
+  const trialDays = trialDaysRemaining(freeUntil(opts.org));
 
   const session = await stripe.checkout.sessions.create({
     customer: customerId,
@@ -198,12 +219,13 @@ export async function syncSubscriptionFromStripe(orgId: number, force = false): 
 
 /** Cheap DB-only check used by the middleware on every request. */
 export async function isEntitled(org: Organization): Promise<boolean> {
-  if (org.trialEndsAt && new Date(org.trialEndsAt) > new Date()) return true;
+  const until = freeUntil(org);
+  if (!until || until > new Date()) return true;
   const sub = await storage.getSubscription(org.id);
   return !!sub && ENTITLED_STATUSES.includes(sub.status);
 }
 
-export type BillingReason = "trial_no_card" | "trial_with_card" | "subscription_active" | "payment_failed" | "subscription_required" | "org_not_found";
+export type BillingReason = "free" | "trial_no_card" | "trial_with_card" | "subscription_active" | "payment_failed" | "subscription_required" | "org_not_found";
 
 export interface BillingStatus {
   isActive: boolean;
@@ -244,6 +266,7 @@ export async function computeBillingStatus(orgId: number): Promise<BillingStatus
     subscriptionStatus: null,
   };
   if (!org) return base;
+  if (!isCharging()) return { ...base, isActive: true, reason: "free" };
 
   let sub = (await storage.getSubscription(orgId)) ?? null;
   // Re-read from Stripe when the local copy is missing, not entitled, or over an hour old,
@@ -258,12 +281,12 @@ export async function computeBillingStatus(orgId: number): Promise<BillingStatus
     }
   }
 
-  const now = new Date();
-  const trialActive = !!org.trialEndsAt && new Date(org.trialEndsAt) > now;
+  const until = freeUntil(org)!;
+  const trialActive = until > new Date();
   const subEntitled = !!sub && ENTITLED_STATUSES.includes(sub.status);
   const plan = planFromPriceId(sub?.stripePriceId) ?? "monthly";
   const pricePerSeat = PRICE_PER_SEAT[plan];
-  const trialEndsAt = sub?.trialEndsAt ?? org.trialEndsAt ?? null;
+  const trialEndsAt = sub?.trialEndsAt ?? until;
 
   let reason: BillingReason;
   if (sub?.status === "past_due") reason = "payment_failed";
@@ -276,7 +299,7 @@ export async function computeBillingStatus(orgId: number): Promise<BillingStatus
     ...base,
     isActive: trialActive || subEntitled,
     reason,
-    trialEndsAt: trialEndsAt ? new Date(trialEndsAt).toISOString() : null,
+    trialEndsAt: new Date(trialEndsAt).toISOString(),
     trialDaysRemaining: trialDaysRemaining(trialEndsAt),
     hasSubscription: !!sub && sub.status !== "canceled" && sub.status !== "incomplete_expired",
     paymentFailed: sub?.status === "past_due",

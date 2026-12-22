@@ -1,5 +1,6 @@
 import { Link } from "wouter";
 import { COMPANY } from "@shared/company";
+import { CHARGING } from "@/lib/billing";
 import { Reading } from "@/components/layout/marketing-layout";
 
 export default function TermsPage() {
@@ -34,7 +35,12 @@ export default function TermsPage() {
         {
           id: "paying",
           title: "Paying",
-          body: (
+          body: !CHARGING ? (
+            <ul>
+              <li>Clock-In Pro is free at the moment, and we don't ask for a card.</li>
+              <li>If we start charging, we'll email you the price at least 30 days before. You won't pay anything unless you choose to carry on and add a card.</li>
+            </ul>
+          ) : (
             <ul>
               <li>Your first 30 days are free. You add a card when you sign up, and nothing is taken until they're over.</li>
               <li>After that it's £3.50 a month for each member of staff who can clock in, or £36 a year each if you pay yearly. Managers are free.</li>
@@ -50,8 +56,10 @@ export default function TermsPage() {
           title: "Leaving",
           body: (
             <>
-              <p>Cancel whenever you like from Settings. It carries on to the end of what you've paid for, and we don't refund part of a month or year. Download your hours before it ends.</p>
-              <p>We can end this too, with 30 days' notice, and we'll refund what you've paid for time you won't get. We can stop your account straight away if it's being used to break the law or harm other people.</p>
+              {CHARGING
+                ? <p>Cancel whenever you like from Settings. It carries on to the end of what you've paid for, and we don't refund part of a month or year. Download your hours before it ends.</p>
+                : <p>Stop whenever you like. Download your hours, then write to <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a> and we'll delete your account.</p>}
+              <p>We can end this too, with 30 days' notice{CHARGING && ", and we'll refund what you've paid for time you won't get"}. We can stop your account straight away if it's being used to break the law or harm other people.</p>
             </>
           ),
         },
@@ -102,7 +110,7 @@ export default function TermsPage() {
           title: "The rest",
           body: (
             <>
-              <p>If we change these terms, we'll email you at least 30 days before. If you don't like the change, you can cancel before it starts. The law of England and Wales applies, and its courts deal with any dispute.</p>
+              <p>If we change these terms, we'll email you at least 30 days before. If you don't like the change, you can {CHARGING ? "cancel" : "stop using it"} before it starts. The law of England and Wales applies, and its courts deal with any dispute.</p>
               <p>Questions? Write to <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>.</p>
             </>
           ),

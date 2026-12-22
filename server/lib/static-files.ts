@@ -2,6 +2,12 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
+import zlib from "zlib";
+import { isCharging } from "./billing";
+
+const MARK = ' data-charging="on"';
+/** The website reads this mark to know whether to talk about prices. Without it, everything is free. */
+export const markCharging = (page: string) => page.replace(MARK, "").replace("<html", `<html${isCharging() ? MARK : ""}`);
 
 const TYPES: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
@@ -30,6 +36,15 @@ export function serveSite(app: Express, root: string) {
     }
   };
   walk(root);
+
+  for (const file of Array.from(ready.keys()).filter((f) => f.endsWith(".html"))) {
+    const page = fs.readFileSync(file, "utf8");
+    const marked = markCharging(page);
+    if (marked === page) continue;
+    fs.writeFileSync(file, marked);
+    fs.writeFileSync(`${file}.br`, zlib.brotliCompressSync(marked));
+    fs.writeFileSync(`${file}.gz`, zlib.gzipSync(marked));
+  }
 
   // Names under /assets contain a fingerprint of the content, so a file can be kept for good
   const keepFor = (url: string) => (url.startsWith("/assets/") ? "public, max-age=31536000, immutable" : url.endsWith(".html") ? "no-cache" : "public, max-age=3600");

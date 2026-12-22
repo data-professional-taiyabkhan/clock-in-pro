@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { COMPANY } from "@shared/company";
+import { CHARGING } from "@/lib/billing";
 import { Reading } from "@/components/layout/marketing-layout";
 
 const KEPT: { what: string; why: ReactNode; until: string }[] = [
@@ -11,7 +12,7 @@ const KEPT: { what: string; why: ReactNode; until: string }[] = [
   { what: "A record that you agreed to the face check", why: "When you agreed, to which wording, and from which internet address and browser. It proves you were asked.", until: "For as long as you have an account." },
   { what: "Your password and PIN", why: "Scrambled, so we can check them but never read them.", until: "Until you change or delete them, or your account goes." },
   { what: "Codes and links we email you", why: "To check it's really you.", until: "Codes for 7 days, links for 30 days after they run out." },
-  { what: "Billing details, for managers", why: "Your business name, billing email and what you pay for. Your card number goes straight to Stripe. We never see it.", until: "For as long as tax law says we must, which is usually six years." },
+  ...(!CHARGING ? [] : [{ what: "Billing details, for managers", why: "Your business name, billing email and what you pay for. Your card number goes straight to Stripe. We never see it.", until: "For as long as tax law says we must, which is usually six years." }]),
 ];
 
 export default function PrivacyPage() {
@@ -31,7 +32,7 @@ export default function PrivacyPage() {
           body: (
             <>
               <p><b>If you clock in with it,</b> your employer decides what Clock-In Pro is used for, and is responsible for your data. In legal terms they're the controller. We look after it for them, as their processor, and only do what they ask us to.</p>
-              <p><b>If you're a manager,</b> we're responsible for your account and billing details. The same goes for anyone who visits this website.</p>
+              <p><b>If you're a manager,</b> we're responsible for your account{CHARGING && " and billing"} details. The same goes for anyone who visits this website.</p>
               <p>“We” is {COMPANY.name}, company number {COMPANY.number}, {COMPANY.office}. Write to <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a>.</p>
             </>
           ),
@@ -79,7 +80,7 @@ export default function PrivacyPage() {
                 <li><b>Neon</b> stores the database, in London.</li>
                 <li><b>Railway</b> runs the app, on servers in the Netherlands.</li>
                 <li><b>Resend</b> sends our emails, such as set-up links and sign-in codes.</li>
-                <li><b>Stripe</b> takes payments from businesses. It never gets staff details, only how many people there are to pay for.</li>
+                {CHARGING && <li><b>Stripe</b> takes payments from businesses. It never gets staff details, only how many people there are to pay for.</li>}
               </ul>
               <p>Some of these are American companies. When that means data leaving the UK, it's covered by the contracts UK law asks for. When a manager types in a site's postcode, their browser looks it up with postcodes.io, a free service for UK addresses.</p>
               <p>Your manager can see your hours, shifts, and whether you've set up a face or a PIN. They can't see the numbers that describe your face, your PIN or your password.</p>

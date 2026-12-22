@@ -7,6 +7,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { EmailCodeForm, codeSent, type CodeSent } from "@/components/auth/email-code-form";
 import { Field } from "@/components/app/kit";
 import { Street, StreetTitle, TextLink, Trouble } from "@/components/app/street";
+import { CHARGING, START } from "@/lib/billing";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { cleanError } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -49,7 +50,7 @@ export default function SignupPage() {
         <EmailCodeForm key={sent.challenge} sent={sent} verifyUrl="/api/signup/verify" why="It shows us the address is yours." submitLabel="Carry on" backLabel="Change my details" onVerified={finish} onBack={() => setSent(null)} />
       ) : (
         <>
-          <StreetTitle text="Thirty days with everything on. Nothing is charged until day 31, and you can cancel before then.">Start your free month</StreetTitle>
+          <StreetTitle text={CHARGING ? "Thirty days with everything on. Nothing is charged until day 31, and you can cancel before then." : "No card, and no limit on people or sites. If we ever start charging, we'll email you at least 30 days before."}>{START}</StreetTitle>
           <form onSubmit={submit} className="mt-7 space-y-5">
             <div className="space-y-2">
               <Field label="Business name">{(id) => <Input id={id} autoComplete="organization" required minLength={2} maxLength={80} value={form.orgName} onChange={set("orgName")} />}</Field>
@@ -73,7 +74,7 @@ export default function SignupPage() {
             <Field label="Your email">{(id) => <Input id={id} type="email" autoComplete="username" autoCapitalize="off" required value={form.email} onChange={set("email")} />}</Field>
             <Field label="Password" hint="At least 8 characters.">{(id) => <PasswordInput id={id} autoComplete="new-password" required minLength={8} value={form.password} onChange={set("password")} />}</Field>
 
-            <fieldset>
+            {CHARGING && <fieldset>
               <legend className="text-[15px] font-semibold">After the free month</legend>
               <div className="mt-2 grid grid-cols-2 gap-3">
                 {([["monthly", "£3.50", "a person, each month"], ["annual", "£36", "a person, each year"]] as const).map(([value, price, per]) => (
@@ -86,7 +87,7 @@ export default function SignupPage() {
                 ))}
               </div>
               <p className="mt-2 text-sm text-muted-foreground">Only for staff who clock in. Managers are free.</p>
-            </fieldset>
+            </fieldset>}
 
             <Trouble>{problem && !linkProblem && problem}</Trouble>
             <Button type="submit" size="lg" className="w-full" disabled={start.isPending}>{start.isPending ? "Sending your code" : "Carry on"}</Button>

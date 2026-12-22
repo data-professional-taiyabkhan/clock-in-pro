@@ -3,20 +3,53 @@ import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { MarketingLayout, Questions } from "@/components/layout/marketing-layout";
-import { PRICE, type Plan } from "@/lib/billing";
+import { CHARGING, PRICE, START, type Plan } from "@/lib/billing";
 import { count, pounds } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+const CHOICE = { q: "Do my staff have to use their face?", a: "No. Everyone chooses between a quick face check and a PIN, and can change their mind. The law expects a real choice, so we built it that way." };
+const NO_PHONE = { q: "What if someone hasn't got a smartphone?", a: "They can clock in with their PIN from any phone, tablet or computer that's at work and has a web browser, once they've signed in on it." };
 
 const QUESTIONS = [
   { q: "What do I pay today?", a: "Nothing. You add a card when you sign up, and the first payment is taken after 30 days. Cancel before then and you pay nothing at all." },
   { q: "Who counts?", a: "Anyone on your team who can clock in. Managers are free, however many you have. When someone leaves you stop their account, and they come off your bill that day." },
   { q: "What if someone starts halfway through the month?", a: "You pay for the days they're there. Stripe works out the difference and puts it on your next bill." },
-  { q: "Do my staff have to use their face?", a: "No. Everyone chooses between a quick face check and a PIN, and can change their mind. The law expects a real choice, so we built it that way." },
-  { q: "What if someone hasn't got a smartphone?", a: "They can clock in with their PIN from any phone, tablet or computer that's at work and has a web browser, once they've signed in on it." },
+  CHOICE,
+  NO_PHONE,
   { q: "Can I get out of it?", a: "Whenever you like, from Settings. It carries on to the end of what you've already paid for, then stops. There's no contract to see out." },
 ];
 
-export default function PricingPage() {
+const FREE_QUESTIONS = [
+  { q: "Will it always be free?", a: "Probably not. When we start charging, we'll email you the price at least 30 days before. You'd have to add a card yourself for anything to be taken, so nothing starts by itself." },
+  { q: "Do I need a card to sign up?", a: "No. We don't ask for one." },
+  { q: "How many people can I add?", a: "Everyone who works for you, at every site you have." },
+  CHOICE,
+  NO_PHONE,
+  { q: "What if I stop using it?", a: "Download your hours as a spreadsheet, then tell us and we'll delete everything. There's no contract to see out." },
+];
+
+/** What this page says until we start charging. */
+function FreeForNow() {
+  return (
+    <MarketingLayout>
+      <section className="mx-auto max-w-6xl px-4 pb-16 pt-14 sm:px-6 lg:pt-20">
+        <h1 className="max-w-3xl text-balance font-brand text-[clamp(3.25rem,9vw,6rem)] font-extrabold leading-[0.9]">It's free for now</h1>
+        <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">Clock-In Pro is new. While we get going it costs nothing, with everything included.</p>
+        <Button asChild size="lg" className="mt-9"><Link href="/signup">{START}</Link></Button>
+      </section>
+      <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+        <div className="grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]">
+          <h2 className="font-brand text-5xl font-extrabold leading-[0.95]">What people ask</h2>
+          <Questions items={FREE_QUESTIONS} />
+        </div>
+      </section>
+    </MarketingLayout>
+  );
+}
+
+export default CHARGING ? PricingPage : FreeForNow;
+
+function PricingPage() {
   const [people, setPeople] = useState(8);
   const [plan, setPlan] = useState<Plan>("monthly");
   const month = PRICE[plan] * people;

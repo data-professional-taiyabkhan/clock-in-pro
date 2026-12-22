@@ -264,7 +264,7 @@ export function registerRoutes(app: Express): Server {
   });
 
   // ── Public signup, step 2: the right code creates the organisation, the admin and the free month,
-  //    then hands over to Stripe Checkout to save a card. ──
+  //    then, once we charge for it, hands over to Stripe Checkout to save a card. ──
   app.post("/api/signup/verify", createRateLimitMiddleware("emailCode"), async (req, res) => {
     try {
       const { challenge, code } = verifyEmailCodeSchema.parse(req.body ?? {});
@@ -303,7 +303,7 @@ export function registerRoutes(app: Express): Server {
       await storage.updateOrganization(org.id, { adminId: adminUser.id });
       await signIn(req, adminUser.id);
 
-      // Collect a card now so billing starts automatically on day 31.
+      // Collect a card now so billing starts automatically on day 31. No card while it's free for everyone.
       // If Stripe is not configured (local dev) or errors, signup still succeeds.
       let checkoutUrl: string | null = null;
       try {

@@ -4,6 +4,7 @@ import fs from "fs";
 import type { Server } from "http";
 import path from "path";
 import { pathToFileURL } from "url";
+import { markCharging } from "./lib/static-files";
 
 export async function setupVite(app: Express, server: Server) {
   const { createServer } = await import("vite");
@@ -22,7 +23,7 @@ export async function setupVite(app: Express, server: Server) {
     if (req.originalUrl.startsWith("/api")) return next();
     try {
       const page = await fs.promises.readFile(path.resolve(process.cwd(), "client/index.html"), "utf-8");
-      res.status(200).set({ "Content-Type": "text/html" }).end(await vite.transformIndexHtml(req.originalUrl, page));
+      res.status(200).set({ "Content-Type": "text/html" }).end(await vite.transformIndexHtml(req.originalUrl, markCharging(page)));
     } catch (error) {
       vite.ssrFixStacktrace(error as Error);
       next(error);

@@ -6,6 +6,7 @@ import { Logo } from "@/components/brand/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Houses } from "@/components/app/street";
+import { CHARGING } from "@/lib/billing";
 import { useUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -19,7 +20,7 @@ export function MarketingNav() {
   const [open, setOpen] = useState(false);
   const [location] = useLocation();
   const { data: user } = useUser();
-  const start = user ? { href: "/", label: "Open the app" } : { href: "/signup", label: "Start free month" };
+  const start = user ? { href: "/", label: "Open the app" } : { href: "/signup", label: CHARGING ? "Start free month" : "Start for free" };
 
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-background/90 backdrop-blur-md">

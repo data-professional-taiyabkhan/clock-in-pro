@@ -4,11 +4,11 @@
  * Runs daily and on demand whenever employees are added, removed or deactivated.
  */
 import { storage } from "../storage";
-import { ENTITLED_STATUSES, getStripe, syncSubscriptionFromStripe } from "../lib/billing";
+import { ENTITLED_STATUSES, getStripe, isCharging, syncSubscriptionFromStripe } from "../lib/billing";
 
 export async function syncBillingQuantity(organisationId: number): Promise<void> {
   try {
-    const stripe = await getStripe();
+    const stripe = isCharging() ? await getStripe() : null;
     if (!stripe) return;
 
     const sub = await storage.getSubscription(organisationId);
@@ -33,6 +33,7 @@ export async function syncBillingQuantity(organisationId: number): Promise<void>
 }
 
 export function startBillingSyncJob(): void {
+  if (!isCharging()) return;
   const run = async () => {
     try {
       const orgs = await storage.getAllOrganizations();

@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { cleanError, fullName, type Location, type SafeUser } from "@/lib/types";
 import type { Org } from "@/lib/session";
-import { PRICE } from "@/lib/billing";
+import { CHARGING, PRICE } from "@/lib/billing";
 import { count, dateKeyOf, list, pounds } from "@/lib/format";
 import { addDays, startOfWeek } from "@/lib/dates";
 import { useToast } from "@/hooks/use-toast";
@@ -68,7 +68,7 @@ export function StaffPage({ user, org }: { user: SafeUser; org: Org }) {
             <SectionTitle>Managers</SectionTitle>
             <Button variant="outline" onClick={() => setAdding("admin")}>Add a manager</Button>
           </div>
-          <p className="mt-2 max-w-prose text-base text-muted-foreground">They see everything here and can change it. They don't clock in, and they're free.</p>
+          <p className="mt-2 max-w-prose text-base text-muted-foreground">They see everything here and can change it. They don't clock in{CHARGING && ", and they're free"}.</p>
           <List className="mt-4" people={managers} you={user.id} onOpen={(id) => (id === user.id ? go("/settings#you") : setOpenId(id))} />
         </>
       )}
@@ -185,7 +185,7 @@ function AddSheet({ role: startRole, org, sites, onClose }: { role: "employee" |
               {role === "employee" && <SiteChecks sites={sites} value={at} onChange={setAt} />}
               <Trouble>{add.isError && cleanError(add.error)}</Trouble>
               <Button type="submit" className="h-12 w-full" disabled={add.isPending}>{add.isPending ? "Adding" : "Add and send the link"}</Button>
-              <p className="text-sm text-muted-foreground">{role === "admin" ? "Managers are free." : `${pounds(PRICE.monthly)} a month each once your free month is over, or ${pounds(PRICE.annual)} if you pay yearly.`}</p>
+              {CHARGING && <p className="text-sm text-muted-foreground">{role === "admin" ? "Managers are free." : `${pounds(PRICE.monthly)} a month each once your free month is over, or ${pounds(PRICE.annual)} if you pay yearly.`}</p>}
             </form>
           </>
         )}
@@ -239,7 +239,7 @@ function PersonSheet({ person, sites, siteIds, onClose, onWeek, onCard }: { pers
 
         {!person.isActive ? (
           <>
-            <p className="text-base leading-relaxed text-muted-foreground">{person.firstName} can't sign in, and you're not paying for them. Their hours are still here. If they come back they'll need to set up their face or PIN again.</p>
+            <p className="text-base leading-relaxed text-muted-foreground">{person.firstName} can't sign in{CHARGING && ", and you're not paying for them"}. Their hours are still here. If they come back they'll need to set up their face or PIN again.</p>
             <div className="flex flex-wrap gap-2.5 [&>*]:flex-1">
               <Button className="h-12" disabled={active.isPending} onClick={() => active.mutate(true)}>Bring them back</Button>
               <Button variant="outline" className="h-12 text-destructive" onClick={() => setAsking("delete")}>Delete for good</Button>
@@ -288,7 +288,7 @@ function PersonSheet({ person, sites, siteIds, onClose, onWeek, onCard }: { pers
           open={asking === "stop"}
           onOpenChange={(o) => !o && setAsking(null)}
           title={`Stop ${person.firstName}'s account?`}
-          description="They're signed out straight away and come off your bill. Their face and PIN are deleted. Their hours stay, so you can still pay them for what they've worked."
+          description={`They're signed out straight away${CHARGING ? " and come off your bill" : ""}. Their face and PIN are deleted. Their hours stay, so you can still pay them for what they've worked.`}
           confirmLabel="Stop their account"
           destructive
           pending={active.isPending}

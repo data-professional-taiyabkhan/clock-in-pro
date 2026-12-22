@@ -27,7 +27,7 @@ export function registerBillingRoutes(app: Express) {
       if (!org) return res.status(404).json({ message: "Organisation not found" });
 
       const url = await createCheckoutSession({ org, admin: req.user!, plan: priceType, baseUrl: baseUrlFor(req) });
-      if (!url) return res.status(503).json({ message: "Billing is not configured on this server yet" });
+      if (!url) return res.status(503).json({ message: "There's nothing to pay at the moment" });
       res.json({ url });
     } catch (error: any) {
       console.error("Checkout session error:", error);

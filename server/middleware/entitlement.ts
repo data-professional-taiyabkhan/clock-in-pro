@@ -3,7 +3,7 @@ import { storage } from "../storage";
 import { isEntitled } from "../lib/billing";
 
 /**
- * Gates API access on an active free month or an entitled subscription.
+ * Gates API access on an active free month or an entitled subscription. While it's free for everyone, it lets everyone through.
  * past_due is tolerated while Stripe retries the card; canceled/unpaid is not.
  */
 export async function requireActiveSubscription(req: Request, res: Response, next: NextFunction) {

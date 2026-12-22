@@ -3,13 +3,18 @@ import { apiRequest } from "@/lib/queryClient";
 import { cleanError } from "@/lib/types";
 import { toast } from "@/hooks/use-toast";
 
+/** False while Clock-In Pro is free for everyone. The server marks the page once CHARGING_FROM is set (see the README). */
+export const CHARGING = document.documentElement.dataset.charging === "on";
+/** What the button that leads to sign-up says. */
+export const START = CHARGING ? "Start your free month" : "Start for free";
+
 export type Plan = "monthly" | "annual";
 /** Pounds for each member of staff, each month. */
 export const PRICE: Record<Plan, number> = { monthly: 3.5, annual: 3 };
 
 export interface BillingStatus {
   isActive: boolean;
-  reason: "trial_no_card" | "trial_with_card" | "subscription_active" | "payment_failed" | "subscription_required" | "org_not_found";
+  reason: "free" | "trial_no_card" | "trial_with_card" | "subscription_active" | "payment_failed" | "subscription_required" | "org_not_found";
   stripeConfigured: boolean;
   trialEndsAt: string | null;
   trialDaysRemaining: number;

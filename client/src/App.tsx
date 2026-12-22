@@ -3,7 +3,7 @@ import { Redirect, Route, Switch, useLocation } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { refresh, useUser } from "@/lib/session";
-import { BILLING } from "@/lib/billing";
+import { BILLING, START } from "@/lib/billing";
 import { lastWorkplace, onHomeScreen } from "@/lib/install";
 import { Toaster } from "@/components/ui/toaster";
 import { useToast } from "@/hooks/use-toast";
@@ -52,7 +52,7 @@ function useScrollToTop() {
 
 const TITLES: Record<string, string> = {
   "/pricing": "Pricing", "/security": "Security", "/privacy": "Privacy notice", "/terms": "Terms",
-  "/login": "Sign in", "/signup": "Start your free month", "/forgot-password": "Forgotten password", "/reset-password": "New password",
+  "/login": "Sign in", "/signup": START, "/forgot-password": "Forgotten password", "/reset-password": "New password",
   "/rota": "Rota", "/staff": "Staff", "/hours": "Hours", "/sites": "Sites", "/settings": "Settings", "/shifts": "Shifts", "/me": "Me",
 };
 

@@ -6,7 +6,7 @@ Live at [clockinpro.autostrata.ai](https://clockinpro.autostrata.ai).
 
 ## How it works
 
-1. A manager signs up, confirms their email with a code, and starts a free month in Stripe Checkout.
+1. A manager signs up and confirms their email with a code. No card: it's free until `CHARGING_FROM` is set (see "Starting to charge").
 2. They add a site (postcode, pin and boundary) and their staff. Each person gets a set-up link or QR code.
 3. The person opens it on their phone: password, then face or PIN. Nothing to install.
 4. From then on: open, tap Clock in, look at the camera. The server decides.
@@ -40,7 +40,7 @@ server
   lib/scheduling.ts   shifts, lateness and hours (all in the workplace's own time zone)
   lib/billing.ts      Stripe
   lib/email.ts        every email we send
-  jobs/               daily tidy-up, missed clock-outs, seat count, free-month reminder
+  jobs/               daily tidy-up, missed clock-outs, seat count, billing emails
 shared/               database tables, and rules the phone and server share
 ```
 
@@ -69,13 +69,29 @@ Before pushing: `npm run check` and `npm run build` must both finish without err
 
 Push to `main`. Railway builds it and swaps it in once `/api/health` answers. If something's wrong, open the last good deployment in Railway and choose Redeploy.
 
-## Before the first paying customer
+## Before the first real business uses it
+
+- [ ] **ICO.** Pay the data protection fee. The law asks for it before handling people's data, paid product or not.
+- [ ] **Legal.** Have the terms and the privacy notice checked.
+- [ ] **Neon.** The free plan stops the database when its monthly allowance (100 hours of running time) is used up, and then nobody can clock in. Keep an eye on it in Neon and move to a paid plan before it gets close.
+
+## Starting to charge
+
+It's free for everyone until a setting called `CHARGING_FROM` exists in Railway. While it's free, nobody is asked for a card, nothing runs out, and the website, terms and settings say so.
+
+When you're ready, do these first:
 
 - [ ] **Stripe live mode.** Activate the Stripe account. In live mode, make one product with two prices per person: £3.50 a month, and £36 a year. Put the live secret key and both price ids in Railway.
 - [ ] **Stripe live webhook.** Address `https://clockinpro.autostrata.ai/api/billing/webhook`, events: `checkout.session.completed`, `customer.subscription.created`, `.updated`, `.deleted`, `.paused`, `.resumed`, `.trial_will_end`, `invoice.paid`, `invoice.payment_failed`. Put its signing secret in Railway as `STRIPE_WEBHOOK_SECRET`.
 - [ ] **Stripe customer portal** (live mode): allow card changes, invoices, cancelling, and switching between the two prices.
-- [ ] **Neon paid plan.** The free plan stops the database when its monthly allowance runs out, and nobody can clock in.
-- [ ] **Legal.** Have the terms and the privacy policy checked. Pay the ICO data protection fee.
+
+Then add `CHARGING_FROM` in Railway with a date at least 30 days away, such as `2027-03-01`. The site promises people that much notice. Once Railway has restarted:
+
+- every manager who joined while it was free gets one email with the date, the price and what it would cost them,
+- new businesses are asked for a card when they sign up, and their first payment is after 30 days or on that date, whichever is later,
+- the prices come back on the website and in the terms.
+
+Anyone who hasn't added a card by that date can't clock in until they do. Their hours stay. Take the setting away and it's free again.
 
 ## What gets deleted, and when
 

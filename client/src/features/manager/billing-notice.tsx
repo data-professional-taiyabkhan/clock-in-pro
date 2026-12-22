@@ -8,7 +8,7 @@ import { count, dateKeyOf, fullDate } from "@/lib/format";
 export function BillingNotice() {
   const { data: b } = useBilling();
   const portal = usePortal();
-  if (!b?.stripeConfigured) return null;
+  if (!b?.stripeConfigured || b.reason === "free") return null;
   const card = <Button size="sm" className="h-10" disabled={portal.isPending} onClick={() => portal.mutate(undefined)}>{b.cancelAtPeriodEnd ? "Carry on with it" : "Update your card"}</Button>;
   if (b.paymentFailed) return <Notice tone="missing" action={card}>Your last payment didn't go through. We'll try again over the next few days, and your team can still clock in for now.</Notice>;
   if (b.cancelAtPeriodEnd && b.currentPeriodEnd) return <Notice action={card}>Your subscription finishes on {fullDate(dateKeyOf(b.currentPeriodEnd))}. After that your team can't clock in.</Notice>;

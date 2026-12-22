@@ -194,7 +194,32 @@ Didn't ask for this? Ignore this email and your password stays the same.`;
   return send(params.to, "Reset your Clock-In Pro password", html, text);
 }
 
-/** Sent by the daily job to organisations whose free month is ending and who have no card on file. */
+/** Sent once to everyone who joined while Clock-In Pro was free, as soon as we've set the day we start charging. */
+export async function sendChargingStartsEmail(params: { to: string; firstName: string; organisationName: string; from: Date; seats: number }) {
+  const when = params.from.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const people = `${params.seats} ${params.seats === 1 ? "person" : "people"}`;
+  const cost = `£${(params.seats * 3.5).toFixed(2)}`;
+  const link = `${APP_URL}/settings#billing`;
+  const html = layout({
+    preheader: `From ${when} it's £3.50 a month for each person who clocks in.`,
+    title: "Clock-In Pro won't be free for much longer",
+    body: `<p style="margin:0;">Hi ${escapeHtml(params.firstName)}, it's been free while we got going. From <b style="color:${INK};">${when}</b> it will cost £3.50 a month for each person who clocks in, or £3.00 if you pay yearly. Managers are free.</p>
+<p style="margin:14px 0 0;">${escapeHtml(params.organisationName)} has ${people} today, so that's about <b style="color:${INK};">${cost}</b> a month.</p>
+<p style="margin:14px 0 0;">To carry on, add a card before then. Nothing is taken until that day. If you'd rather stop, you don't have to do anything. Just download your hours first.</p>`,
+    cta: { label: "Add a card", href: link },
+  });
+  const text = `Hi ${params.firstName},
+
+Clock-In Pro has been free while we got going. From ${when} it will cost £3.50 a month for each person who clocks in, or £3.00 if you pay yearly. Managers are free.
+
+${params.organisationName} has ${people} today, so that's about ${cost} a month.
+
+To carry on, add a card before then: ${link}
+Nothing is taken until that day. If you'd rather stop, you don't have to do anything. Just download your hours first.`;
+  return send(params.to, `Clock-In Pro will cost £3.50 a month per person from ${when}`, html, text);
+}
+
+/** Sent by the daily job to organisations whose free time is ending and who have no card on file. */
 export async function sendTrialExpiringEmail(params: { to: string; firstName: string; organisationName: string; daysRemaining: number }) {
   const days = `${params.daysRemaining} day${params.daysRemaining === 1 ? "" : "s"}`;
   const html = layout({

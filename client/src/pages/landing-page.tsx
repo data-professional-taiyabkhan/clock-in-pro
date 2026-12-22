@@ -6,6 +6,7 @@ import { MarketingLayout } from "@/components/layout/marketing-layout";
 import { BrandMark } from "@/components/brand/logo";
 import { Avatar, LOOKS, type AvatarLook } from "@/components/landing/avatar";
 import { StepClock } from "@/components/app/kit";
+import { CHARGING, START } from "@/lib/billing";
 import { cn } from "@/lib/utils";
 
 // three.js only loads on this page, after the headline has painted
@@ -86,13 +87,15 @@ function Hero() {
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Button size="lg" asChild>
-              <Link href="/signup">Start your free month</Link>
+              <Link href="/signup">{START}</Link>
             </Button>
             <Button size="lg" variant="outline" asChild className="bg-background/70 backdrop-blur">
               <a href="#a-morning">See a morning with it</a>
             </Button>
           </div>
-          <p className="mt-5 text-sm text-muted-foreground">£3.50 a month for each person who clocks in, after the free month. Managers are free.</p>
+          <p className="mt-5 text-sm text-muted-foreground">
+            {CHARGING ? "£3.50 a month for each person who clocks in, after the free month. Managers are free." : "It's free while we get going. You don't need a card."}
+          </p>
         </div>
       </div>
       <Suspense fallback={<div className="h-[100vw] max-h-[560px] lg:absolute lg:inset-0 lg:h-auto lg:max-h-none" />}>
@@ -290,6 +293,7 @@ function Payroll() {
 }
 
 function Pricing() {
+  if (!CHARGING) return <FreeForNow />;
   return (
     <section className="px-4 pb-20 sm:px-6 lg:pb-28">
       <div className="mx-auto grid max-w-6xl gap-10 border-t border-border pt-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-end">
@@ -311,6 +315,26 @@ function Pricing() {
   );
 }
 
+function FreeForNow() {
+  return (
+    <section className="px-4 pb-20 sm:px-6 lg:pb-28">
+      <div className="mx-auto grid max-w-6xl gap-10 border-t border-border pt-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-end">
+        <div>
+          <p className="font-brand text-[clamp(5rem,14vw,9.5rem)] font-extrabold leading-[0.8] tracking-[-0.02em]">Free</p>
+          <p className="mt-4 text-xl font-semibold">while we get going</p>
+        </div>
+        <div className="max-w-xl text-lg leading-relaxed text-muted-foreground">
+          <p>Clock-In Pro is new, so for now it costs nothing. Add everyone who works for you, at every site you have. You don't need a card.</p>
+          <p className="mt-4">If we start charging, we'll email you the price at least 30 days before. Nothing starts by itself.</p>
+          <Link href="/pricing" className="mt-6 inline-block font-semibold text-foreground underline decoration-2 underline-offset-4 hover:text-primary">
+            What happens later
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function FinalCta() {
   return (
     <section className="px-4 pb-24 sm:px-6">
@@ -320,12 +344,12 @@ function FinalCta() {
           <div>
             <h2 className="font-brand text-5xl font-extrabold leading-[0.95] sm:text-6xl">Set it up before the next shift.</h2>
             <p className="mt-4 max-w-xl text-lg leading-relaxed opacity-85">
-              Add your shop, your team and their usual hours. They set themselves up on their own phones. Cancel within the first month
-              and you pay nothing.
+              Add your shop, your team and their usual hours. They set themselves up on their own phones.{" "}
+              {CHARGING ? "Cancel within the first month and you pay nothing." : "It's free, and you don't need a card."}
             </p>
           </div>
           <Button size="lg" asChild className="mt-8 shrink-0 bg-white text-[#19183D] hover:bg-white/90 lg:mt-0">
-            <Link href="/signup">Start your free month</Link>
+            <Link href="/signup">{START}</Link>
           </Button>
         </div>
       </div>
