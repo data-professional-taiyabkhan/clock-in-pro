@@ -22,6 +22,7 @@ import { startTrialExpiryReminderJob } from "./jobs/trial-expiry-reminder";
 import { startAutoClockoutJob } from "./jobs/auto-clockout";
 import { startBillingSyncJob } from "./jobs/sync-billing-quantity";
 import { startTidyUpJob } from "./jobs/tidy-up";
+import { warmUpFaceCheck } from "./lib/face";
 import path from "path";
 import { fileURLToPath } from "url";
 import { log } from "./lib/log";
@@ -109,5 +110,8 @@ app.use((req, res, next) => {
     startAutoClockoutJob();
     startBillingSyncJob();
     startTidyUpJob();
+
+    // Load the face models once after every deploy: if one is missing, the log says so now and not at somebody's clock-in
+    if (!isDev) warmUpFaceCheck();
   });
 })();
