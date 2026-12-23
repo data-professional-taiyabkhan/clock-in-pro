@@ -65,7 +65,10 @@ export default function SiteMap({ place, radius, onMove }: { place: Place; radiu
   return (
     <div>
       <div className={cn("relative isolate overflow-hidden rounded-2xl border-2", moving ? "border-fence" : "border-border")}>
-        <div ref={box} aria-label="Map of your site" className={cn("h-64 w-full bg-secondary sm:h-72 dark:[&_.leaflet-tile-pane]:[filter:invert(1)_hue-rotate(185deg)_brightness(0.95)_contrast(0.9)]", !moving && "pointer-events-none")} />
+        <div className={cn(!moving && "pointer-events-none")}>
+          {/* Leaflet adds classes of its own to this one, and React would wipe them if ours ever changed */}
+          <div ref={box} aria-label="Map of your site" className="h-64 w-full bg-secondary sm:h-72 dark:[&_.leaflet-tile-pane]:[filter:invert(1)_hue-rotate(185deg)_brightness(0.95)_contrast(0.9)]" />
+        </div>
         {missing && <p className="absolute inset-x-0 top-0 z-[500] bg-card/95 px-4 py-2 text-center text-sm">The map isn't loading. The place is still saved.</p>}
         <svg aria-hidden viewBox="0 0 40 52" className={cn("pointer-events-none absolute left-1/2 top-1/2 z-[450] h-[52px] w-10 -translate-x-1/2 -translate-y-full drop-shadow-md transition-transform", moving && "-translate-y-[108%]")}>
           <path d="M20 51 C20 51 3 32 3 19 A17 17 0 0 1 37 19 C37 32 20 51 20 51 Z" fill="#2A2580" stroke="#fff" strokeWidth="2.5" />
