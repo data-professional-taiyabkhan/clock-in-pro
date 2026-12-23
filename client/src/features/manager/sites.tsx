@@ -1,10 +1,12 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { useLocation, useSearch } from "wouter";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Crosshair, Plus } from "lucide-react";
+import { distanceMetres, howFar } from "@shared/distance";
 import { apiRequest } from "@/lib/queryClient";
 import { refresh } from "@/lib/session";
 import { getUserLocation } from "@/lib/geo";
+import { findPostcode, isPostcode, nearestPostcode } from "@/lib/postcode";
 import { cleanError, fullName, type Location } from "@/lib/types";
 import { count } from "@/lib/format";
 import { useToast } from "@/hooks/use-toast";
@@ -94,7 +96,12 @@ function Ground({ radius, className }: { radius: number; className?: string }) {
 
 const reach = (m: number) => (m <= 40 ? "Just the building" : m <= 90 ? "The building and the pavement outside" : m <= 200 ? "The building and the car park" : m <= 600 ? "A big site, or a few streets" : "A whole neighbourhood. That's a loose check");
 
-const POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}$/i;
+/** Rougher than this and the middle of the postcode is the better guess. */
+const ROUGH_METRES = 150;
+/** Further from the postcode than this and they aren't standing at the site. */
+const ELSEWHERE_METRES = 1600;
+
+interface Spot { lat: number; lng: number; how: "saved" | "here" | "pin"; within?: number }
 
 function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffIds: number[]; onClose: () => void }) {
   const { toast } = useToast();
@@ -102,42 +109,37 @@ function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffId
   const team = employeesOf(staff).sort((a, b) => fullName(a).localeCompare(fullName(b)));
   const [form, setForm] = useState({ name: site?.name ?? "", postcode: site?.postcode ?? "", address: site?.address ?? "" });
   const [radius, setRadius] = useState(site?.radiusMeters ?? 80);
-  const [spot, setSpot] = useState<{ lat: number; lng: number; how: "saved" | "postcode" | "here" | "pin" } | null>(site?.latitude && site.longitude ? { lat: Number(site.latitude), lng: Number(site.longitude), how: "saved" } : null);
+  const [spot, setSpot] = useState<Spot | null>(site?.latitude && site.longitude ? { lat: Number(site.latitude), lng: Number(site.longitude), how: "saved" } : null);
   const [who, setWho] = useState(staffIds);
-  const [finding, setFinding] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [problem, setProblem] = useState("");
   const [deleting, setDeleting] = useState(false);
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
-  /** postcodes.io is free, open UK data. It gives the middle of the postcode, which can be a few doors away. */
-  const lookUp = async () => {
-    const code = form.postcode.trim().toUpperCase();
-    if (!POSTCODE.test(code) || spot) return;
-    setFinding(true);
-    setProblem("");
-    try {
-      const res = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(code)}`);
-      const { result } = await res.json();
-      if (!res.ok || typeof result?.latitude !== "number") setProblem("We don't know that postcode. Check it, or press the button if you're there now.");
-      else { setSpot({ lat: result.latitude, lng: result.longitude, how: "postcode" }); setForm((f) => ({ ...f, postcode: result.postcode })); }
-    } catch {
-      setProblem("We couldn't look that postcode up. If you're there now, use where you are instead.");
-    } finally {
-      setFinding(false);
-    }
-  };
+  const code = form.postcode.replace(/\s/g, "").toUpperCase();
+  const lookup = useQuery({ queryKey: ["postcode", code], queryFn: () => findPostcode(code), enabled: isPostcode(code) && (!spot || spot.how === "here"), staleTime: Infinity, retry: 1 });
+  const middle = lookup.data;
+  // Where they stood beats the middle of the postcode, unless their device was only guessing or the postcode is somewhere else
+  const away = spot?.how === "here" && middle ? distanceMetres(spot.lat, spot.lng, middle.lat, middle.lng) : 0;
+  const guess = (spot?.within ?? 0) > ROUGH_METRES;
+  const place = spot && !(middle && (guess || away > ELSEWHERE_METRES)) ? spot : middle ? { ...middle, how: "postcode" as const } : null;
+
   const useHere = async () => {
-    setFinding(true);
+    setLocating(true);
     setProblem("");
     const fix = await getUserLocation();
-    setFinding(false);
     if (!fix) setProblem("We couldn't get your location. Allow it for this site in your browser, or use the postcode.");
-    else setSpot({ lat: fix.latitude, lng: fix.longitude, how: "here" });
+    else {
+      setSpot({ lat: fix.latitude, lng: fix.longitude, how: "here", within: fix.accuracy });
+      const nearest = !code && fix.accuracy <= ROUGH_METRES ? await nearestPostcode(fix.latitude, fix.longitude).catch(() => "") : "";
+      if (nearest) setForm((f) => ({ ...f, postcode: f.postcode || nearest }));
+    }
+    setLocating(false);
   };
 
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...form, radiusMeters: radius, latitude: spot?.lat, longitude: spot?.lng, staffIds: who };
+      const body = { ...form, postcode: middle?.postcode ?? form.postcode, radiusMeters: radius, latitude: place?.lat, longitude: place?.lng, staffIds: who };
       return site ? apiRequest(`/api/locations/${site.id}`, { method: "PUT", body }) : apiRequest("/api/locations", { method: "POST", body });
     },
     onSuccess: () => { refresh(SITES, PAIRS); toast({ title: site ? "Saved" : `${form.name} is ready` }); onClose(); },
@@ -149,7 +151,7 @@ function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffId
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!spot) return setProblem("We need to know where it is. Check the postcode, or press the button if you're there now.");
+    if (!place) return setProblem("We need to know where it is. Check the postcode, or press the button if you're there now.");
     save.mutate();
   };
 
@@ -164,24 +166,27 @@ function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffId
           <Field label="What you call it">{(id) => <Input id={id} required maxLength={80} value={form.name} onChange={set("name")} />}</Field>
           <div className="space-y-2.5">
             <div className="grid grid-cols-[9rem_1fr] gap-3">
-              {/* A different postcode is a different place, however the last one was found */}
-              <Field label="Postcode">{(id) => <Input id={id} required autoComplete="postal-code" autoCapitalize="characters" value={form.postcode} onChange={(e) => { set("postcode")(e); setSpot(null); }} onBlur={lookUp} />}</Field>
+              {/* A different postcode is a different place, unless they're standing on the spot */}
+              <Field label="Postcode">{(id) => <Input id={id} required autoComplete="postal-code" autoCapitalize="characters" value={form.postcode} onChange={(e) => { set("postcode")(e); setProblem(""); setSpot((s) => (s?.how === "here" ? s : null)); }} />}</Field>
               <Field label="Address, if it helps">{(id) => <Input id={id} maxLength={240} autoComplete="street-address" value={form.address} onChange={set("address")} />}</Field>
             </div>
-            <Button type="button" variant="outline" disabled={finding} onClick={useHere}><Crosshair />{finding ? "Finding it" : "I'm there now, use this spot"}</Button>
+            {(middle === null || lookup.isError) && (
+              <p role="alert" className="text-[15px] font-medium text-destructive">{lookup.isError ? "We couldn't look that postcode up." : "We don't know that postcode. Check it."}{!place && " Or press the button if you're there now."}</p>
+            )}
+            <Button type="button" variant="outline" disabled={locating} onClick={useHere}><Crosshair />{locating ? "Finding you" : "I'm there now, use this spot"}</Button>
           </div>
 
           <div>
             <p className="text-[15px] font-semibold" id="radius">The boundary</p>
             <p className="mt-0.5 text-[15px] leading-relaxed text-muted-foreground" role="status">
-              {!spot ? "Type the postcode and your street shows up here."
-                : spot.how === "postcode" ? `This is the middle of ${form.postcode}, which can be a few doors away. Move the pin if it's not on your door.`
-                : spot.how === "here" ? "The pin is where you are now. Move it if it's not quite right."
+              {!place ? (lookup.isFetching ? `Finding ${form.postcode}` : "Type the postcode and your street shows up here.")
+                : place.how === "postcode" ? (away > ELSEWHERE_METRES && !guess ? `You're ${howFar(away)} from ${middle!.postcode}, so the pin is in the middle of the postcode. Move it onto your door.` : `This is the middle of ${middle!.postcode}, which can be a few doors away. Move the pin if it's not on your door.`)
+                : place.how === "here" ? (guess ? `This device only knows where you are to within ${howFar(spot!.within!)}. Type the postcode, or move the pin onto your door.` : "The pin is where you are now. Move it if it's not quite right.")
                 : "Staff can clock in from anywhere inside the green ring."}
             </p>
             <div className="mt-3">
-              {spot ? (
-                <Suspense fallback={<div className="skeleton h-64 rounded-2xl bg-muted sm:h-72" />}><SiteMap place={spot} radius={radius} onMove={(p) => setSpot({ ...p, how: "pin" })} /></Suspense>
+              {place ? (
+                <Suspense fallback={<div className="skeleton h-64 rounded-2xl bg-muted sm:h-72" />}><SiteMap place={place} radius={radius} onMove={(p) => setSpot({ ...p, how: "pin" })} /></Suspense>
               ) : (
                 <Ground radius={radius} className="w-full" />
               )}
@@ -209,7 +214,7 @@ function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffId
           )}
 
           <Trouble>{problem || (save.isError && cleanError(save.error))}</Trouble>
-          <Button type="submit" className="h-12 w-full" disabled={save.isPending || finding}>{site ? "Save" : "Add this site"}</Button>
+          <Button type="submit" className="h-12 w-full" disabled={save.isPending || locating || (!place && lookup.isFetching)}>{site ? "Save" : "Add this site"}</Button>
           {site && <button type="button" className="text-[15px] font-semibold text-destructive underline decoration-2 underline-offset-4" onClick={() => setDeleting(true)}>Delete this site</button>}
         </form>
         <ConfirmDialog open={deleting} onOpenChange={setDeleting} title={`Delete ${site?.name}?`} description="Past clock-ins there stay on people's time cards. Anyone who only works here will be able to clock in from anywhere until you give them another site." confirmLabel="Delete it" cancelLabel="Keep it" destructive pending={remove.isPending} onConfirm={() => remove.mutate()} />

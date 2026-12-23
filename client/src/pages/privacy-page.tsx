@@ -82,7 +82,7 @@ export default function PrivacyPage() {
                 <li><b>Resend</b> sends our emails, such as set-up links and sign-in codes.</li>
                 {CHARGING && <li><b>Stripe</b> takes payments from businesses. It never gets staff details, only how many people there are to pay for.</li>}
               </ul>
-              <p>Some of these are American companies. When that means data leaving the UK, it's covered by the contracts UK law asks for. When a manager types in a site's postcode, their browser looks it up with postcodes.io, a free service for UK addresses. The map on that page comes from OpenStreetMap, which sees the manager's internet address and the area they're looking at. Neither gets anything about staff.</p>
+              <p>Some of these are American companies. When that means data leaving the UK, it's covered by the contracts UK law asks for. When a manager types in a site's postcode, or says they're standing there, their browser looks up the postcode or the spot with postcodes.io, a free service for UK addresses. The map on that page comes from OpenStreetMap, which sees the manager's internet address and the area they're looking at. Neither gets anything about staff.</p>
               <p>Your manager can see your hours, shifts, and whether you've set up a face or a PIN. They can't see the numbers that describe your face, your PIN or your password.</p>
             </>
           ),

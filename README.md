@@ -31,7 +31,7 @@ The limits are at the top of `server/lib/face/check.ts`. The models, their licen
 
 ### Where someone is
 
-A site is a point on the map and a distance around it. The manager types a postcode (looked up with postcodes.io) or presses "I'm there now", then slides the map until the pin is on the door. When someone clocks in or comes back from a break, their phone sends where it is and how sure it is. The server measures the distance: inside the boundary they're in, outside it they're told how far away they are. Leaving always works, but a clock-out far from work is flagged. People with no site can clock in from anywhere.
+A site is a point on the map and a distance around it. The manager types a postcode, which postcodes.io turns into a place as soon as it's complete, or presses "I'm there now", which fills the postcode in and keeps the exact spot. Then they slide the map until the pin is on the door. When someone clocks in or comes back from a break, their phone sends where it is and how sure it is. The server measures the distance: inside the boundary they're in, outside it they're told how far away they are. Leaving always works, but a clock-out far from work is flagged. People with no site can clock in from anywhere.
 
 The map pictures come from OpenStreetMap, which is free and asks not to be used heavily. Only managers see the map, and only when setting up a site. If it ever stops answering, the postcode and "I'm there now" still work.
 
