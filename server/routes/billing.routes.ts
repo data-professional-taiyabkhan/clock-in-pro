@@ -7,6 +7,7 @@ import { storage } from "../storage";
 import { computeBillingStatus, createCheckoutSession, createPortalSession, syncSubscriptionFromStripe, takeSubscription } from "../lib/billing";
 import { WEBHOOK_PATH, tillThatSent } from "../lib/stripe";
 import { sendPaymentFailedEmail, sendTrialEndingEmail } from "../lib/email";
+import { syncBillingQuantity } from "../jobs/sync-billing-quantity";
 import { baseUrlFor } from "../lib/public-org";
 import { RateLimiter } from "../lib/rate-limiter";
 
@@ -102,6 +103,8 @@ export function registerBillingRoutes(app: Express) {
       const org = await storage.getOrganization(req.user!.organizationId!);
       if (!org) return res.status(400).json({ message: "No organisation" });
       const sub = await syncSubscriptionFromStripe(org, true);
+      // The card page can't ask for nobody, so a business that hasn't added its team yet starts with one too many
+      await syncBillingQuantity(org.id);
       res.json({ synced: !!sub, status: sub?.status ?? null });
     } catch (error) {
       console.error("Billing sync error:", error);

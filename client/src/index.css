@@ -200,9 +200,9 @@
   .printing, .printing body { background: #fff !important; color-scheme: light !important; }
 }
 
-/* On screens where a tile's edge falls between two pixels, a line shows through where they meet. A hair of overlap covers it. */
+/* Where the edge of a map tile falls between two pixels, a line shows through. A sliver of overlap covers it. */
 .leaflet-container img.leaflet-tile {
-  width: 256.6px !important;
-  height: 256.6px !important;
-  mix-blend-mode: normal;
+  width: 257.5px !important;
+  height: 257.5px !important;
+  mix-blend-mode: normal !important;
 }

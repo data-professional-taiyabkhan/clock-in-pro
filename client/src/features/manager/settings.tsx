@@ -6,7 +6,7 @@ import type { BreakRule } from "@shared/attendance";
 import { apiRequest } from "@/lib/queryClient";
 import { refresh, signOut, type Org } from "@/lib/session";
 import { cleanError, fullName, type SafeUser } from "@/lib/types";
-import { billLines, headline, pounds, type Plan } from "@shared/price";
+import { billLines, headline, inWords, pounds, type Plan } from "@shared/price";
 import { useBilling, useCheckout, usePortal } from "@/lib/billing";
 import { colourOf, isHex, typeOn } from "@/lib/colour";
 import { fileToResizedDataUrl } from "@/lib/image";
@@ -263,12 +263,14 @@ function Billing() {
     b.reason === "payment_failed" ? "Your last payment didn't go through"
       : trial ? (b.trialDaysRemaining <= 1 ? "Your free month ends today" : `${b.trialDaysRemaining} days left of your free month`)
       : b.cancelAtPeriodEnd ? `Finishes on ${on(b.currentPeriodEnd)}`
+      : !b.bill ? "Nothing to pay yet"
       : `${amount} on ${on(b.currentPeriodEnd)}`;
   const text =
     b.reason === "payment_failed" ? "Your team can still clock in while we try again over the next few days. Update your card so it doesn't stop."
       : b.reason === "trial_no_card" ? `Add a card before ${on(b.trialEndsAt)} and nothing stops. You won't be charged until then.`
       : b.cancelAtPeriodEnd ? "You've cancelled, so you won't be charged again. Your team can clock in until then."
       : b.reason === "trial_with_card" ? `Your card is saved. The first payment is on ${on(b.trialEndsAt)}: ${amount} for ${count(b.activeEmployees, "person", "people")} at today's numbers.`
+      : !b.bill ? `You haven't added anyone who clocks in. When you do, it's ${inWords(plan)}.`
       : `${billLines(plan, b.activeEmployees).map(([what]) => what).join(" and ")}, ${yearly ? "once a year" : "every month"}.`;
 
   return (
