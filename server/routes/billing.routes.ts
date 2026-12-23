@@ -1,20 +1,14 @@
 import type { Express, Request, Response } from "express";
+import type Stripe from "stripe";
+import type { Organization } from "@shared/schema";
 import { z } from "zod";
 import { requireAuth, requireAdmin } from "../auth";
 import { storage } from "../storage";
-import {
-  PRICE_PER_SEAT,
-  computeBillingStatus,
-  createCheckoutSession,
-  createPortalSession,
-  getStripe,
-  planFromPriceId,
-  syncSubscriptionFromStripe,
-  upsertSubscription,
-} from "../lib/billing";
+import { computeBillingStatus, createCheckoutSession, createPortalSession, syncSubscriptionFromStripe, takeSubscription } from "../lib/billing";
+import { WEBHOOK_PATH, tillThatSent } from "../lib/stripe";
 import { sendPaymentFailedEmail, sendTrialEndingEmail } from "../lib/email";
-
-const baseUrlFor = (req: Request) => process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
+import { baseUrlFor } from "../lib/public-org";
+import { RateLimiter } from "../lib/rate-limiter";
 
 export function registerBillingRoutes(app: Express) {
   // ── Checkout: add a card / subscribe ──
@@ -35,39 +29,36 @@ export function registerBillingRoutes(app: Express) {
     }
   });
 
-  // ── Stripe webhook ──
-  app.post("/api/billing/webhook", async (req: Request, res: Response) => {
+  // ── What Stripe tells us. Anyone can post here, so nothing in the message is believed: only its number is used,
+  //    to ask Stripe what really happened. That's also why one key is enough, without a second secret for this. ──
+  app.post(WEBHOOK_PATH, async (req: Request, res: Response) => {
     try {
-      const stripe = await getStripe();
-      if (!stripe) return res.status(503).json({ message: "Stripe not configured" });
-      const secret = process.env.STRIPE_WEBHOOK_SECRET;
-      if (!secret) return res.status(500).json({ message: "Webhook secret not configured" });
+      let message: { id?: unknown; livemode?: unknown } = {};
+      try { message = JSON.parse(String((req as any).rawBody ?? "")) ?? {}; } catch { /* nonsense: turned away below */ }
+      const id = message.id;
+      if (typeof id !== "string" || !/^evt_\w{1,64}$/.test(id)) return res.status(400).json({ message: "That isn't from Stripe" });
+      const till = tillThatSent(message);
+      if (!till) return res.status(503).json({ message: "Stripe isn't set up here" });
+      if (await storage.getWebhookEvent(id)) return res.json({ received: true, message: "Already processed" });
+      const guesses = RateLimiter.getStatus("strangers", undefined, req.ip);
+      if (guesses?.blockUntil && Date.now() < guesses.blockUntil) return res.status(429).json({ message: "Too many messages Stripe doesn't know about" });
 
       let event;
       try {
-        event = stripe.webhooks.constructEvent((req as any).rawBody || req.body, req.headers["stripe-signature"] as string, secret);
-      } catch (err) {
-        console.error("Webhook signature verification failed:", err);
-        return res.status(400).json({ message: "Webhook signature failed" });
+        event = await (await till.stripe()).events.retrieve(id);
+      } catch (error: any) {
+        if (error?.statusCode !== 404) throw error;
+        await RateLimiter.checkLimit("strangers", undefined, req.ip);
+        return res.status(400).json({ message: "Stripe doesn't know about that" });
       }
 
-      if (await storage.getWebhookEvent(event.id)) {
-        return res.json({ received: true, message: "Already processed" });
-      }
-
-      // Events can arrive late or out of order, and a £0 trial invoice counts as "paid", so the event only says
+      // Messages can arrive late or out of order, and a £0 invoice for the free month counts as "paid", so they only say
       // which subscription to look at. What it looks like now always comes from Stripe.
       const subId = subscriptionOf(event);
-      if (subId) {
-        const sub = await stripe.subscriptions.retrieve(subId);
-        const about = (event.data.object as any).metadata?.organisationId;
-        const mirrored = await upsertSubscription(sub, about ? parseInt(about, 10) : undefined);
-        if (mirrored && event.type === "customer.subscription.trial_will_end" && !mirrored.cancelAtPeriodEnd) {
-          await notifyAdmins(mirrored.organisationId, "trial_ending", sub);
-        }
-        if (mirrored && event.type === "invoice.payment_failed" && ((event.data.object as any).attempt_count ?? 1) === 1) {
-          await notifyAdmins(mirrored.organisationId, "payment_failed");
-        }
+      const taken = subId ? await takeSubscription(till, subId) : null;
+      if (taken?.org.kind === "customer") {
+        if (event.type === "customer.subscription.trial_will_end" && !taken.copy.cancelAtPeriodEnd) await notifyAdmins(taken.org, "trial_ending", taken.sub);
+        if (event.type === "invoice.payment_failed" && ((event.data.object as any).attempt_count ?? 1) === 1) await notifyAdmins(taken.org, "payment_failed");
       }
 
       await storage.createWebhookEvent({ stripeEventId: event.id, eventType: event.type });
@@ -81,10 +72,10 @@ export function registerBillingRoutes(app: Express) {
   // ── Customer portal (manage card, invoices, cancel, switch plan) ──
   app.post("/api/billing/portal-session", requireAuth, requireAdmin, async (req: Request, res: Response) => {
     try {
-      const orgId = req.user!.organizationId;
-      if (!orgId) return res.status(400).json({ message: "No organisation" });
+      const org = await storage.getOrganization(req.user!.organizationId!);
+      if (!org) return res.status(400).json({ message: "No organisation" });
       // ?billing=portal makes the app re-read the subscription when they come back (cancel, plan switch, new card)
-      const url = await createPortalSession(orgId, `${baseUrlFor(req)}/?billing=portal`);
+      const url = await createPortalSession(org, `${baseUrlFor(req)}/?billing=portal`);
       if (!url) return res.status(404).json({ message: "No billing account yet. Add a card first." });
       res.json({ url });
     } catch (error) {
@@ -96,9 +87,9 @@ export function registerBillingRoutes(app: Express) {
   // ── Status (used by the gate, the admin banner and the Billing tab) ──
   app.get("/api/billing/status", requireAuth, async (req: Request, res: Response) => {
     try {
-      const orgId = req.user!.organizationId;
-      if (!orgId) return res.json({ isActive: false, reason: "org_not_found" });
-      res.json(await computeBillingStatus(orgId));
+      const org = await storage.getOrganization(req.user!.organizationId!);
+      if (!org) return res.json({ isActive: false, reason: "org_not_found" });
+      res.json(await computeBillingStatus(org));
     } catch (error) {
       console.error("Billing status error:", error);
       res.status(500).json({ message: "Failed to get billing status" });
@@ -108,9 +99,9 @@ export function registerBillingRoutes(app: Express) {
   // ── Manual sync from Stripe ──
   app.post("/api/billing/sync", requireAuth, requireAdmin, async (req: Request, res: Response) => {
     try {
-      const orgId = req.user!.organizationId;
-      if (!orgId) return res.status(400).json({ message: "No organisation" });
-      const sub = await syncSubscriptionFromStripe(orgId, true);
+      const org = await storage.getOrganization(req.user!.organizationId!);
+      if (!org) return res.status(400).json({ message: "No organisation" });
+      const sub = await syncSubscriptionFromStripe(org, true);
       res.json({ synced: !!sub, status: sub?.status ?? null });
     } catch (error) {
       console.error("Billing sync error:", error);
@@ -139,27 +130,15 @@ function invoiceSubscriptionId(invoice: any): string | null {
   return null;
 }
 
-async function notifyAdmins(organisationId: number, kind: "trial_ending" | "payment_failed", sub?: any) {
+async function notifyAdmins(org: Organization, kind: "trial_ending" | "payment_failed", sub?: Stripe.Subscription) {
   try {
-    const org = await storage.getOrganization(organisationId);
-    if (!org) return;
-    const admins = await storage.getOrganizationAdmins(organisationId);
-    const seats = await storage.getActiveEmployeeCount(organisationId);
-    const plan = planFromPriceId(sub?.items?.data?.[0]?.price?.id) ?? "monthly";
+    const admins = await storage.getOrganizationAdmins(org.id);
+    const seats = await storage.getActiveEmployeeCount(org.id);
+    const plan = sub?.items.data[0]?.price.recurring?.interval === "year" ? "annual" : "monthly";
     for (const admin of admins) {
-      if (kind === "trial_ending") {
-        await sendTrialEndingEmail({
-          to: admin.email,
-          firstName: admin.firstName,
-          organisationName: org.name,
-          seats,
-          pricePerSeat: PRICE_PER_SEAT[plan],
-          plan,
-          trialEndsAt: sub?.trial_end ? new Date(sub.trial_end * 1000) : null,
-        });
-      } else {
-        await sendPaymentFailedEmail({ to: admin.email, firstName: admin.firstName, organisationName: org.name });
-      }
+      const to = { to: admin.email, firstName: admin.firstName, organisationName: org.name };
+      if (kind === "trial_ending") await sendTrialEndingEmail({ ...to, seats, plan, trialEndsAt: sub?.trial_end ? new Date(sub.trial_end * 1000) : null });
+      else await sendPaymentFailedEmail(to);
     }
   } catch (e) {
     console.error(`[billing] Failed to notify admins (${kind}):`, e);

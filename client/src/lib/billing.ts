@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import type { Plan } from "@shared/price";
 import { apiRequest } from "@/lib/queryClient";
 import { cleanError } from "@/lib/types";
 import { toast } from "@/hooks/use-toast";
@@ -8,23 +9,20 @@ export const CHARGING = document.documentElement.dataset.charging === "on";
 /** What the button that leads to sign-up says. */
 export const START = CHARGING ? "Start your free month" : "Start for free";
 
-export type Plan = "monthly" | "annual";
-/** Pounds for each member of staff, each month. */
-export const PRICE: Record<Plan, number> = { monthly: 3.5, annual: 3 };
-
 export interface BillingStatus {
   isActive: boolean;
   reason: "free" | "trial_no_card" | "trial_with_card" | "subscription_active" | "payment_failed" | "subscription_required" | "org_not_found";
+  /** Our own workplace: the same pages, with Stripe's pretend cards. */
+  practice: boolean;
   stripeConfigured: boolean;
   trialEndsAt: string | null;
   trialDaysRemaining: number;
   hasSubscription: boolean;
   paymentFailed: boolean;
   plan: Plan | null;
-  pricePerSeat: number;
   activeEmployees: number;
-  billedSeats: number;
-  estimatedCharge: number;
+  /** What the next payment comes to for today's team, in pence. */
+  bill: number;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   subscriptionStatus: string | null;

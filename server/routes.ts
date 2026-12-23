@@ -2,7 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { z } from "zod";
 import {
-  organizationBrandingSchema, organizationSettingsSchema, resendEmailCodeSchema, signupSchema, verifyEmailCodeSchema,
+  organizationBrandingSchema, organizationSettingsSchema, resendEmailCodeSchema, signupSchema, verifyEmailCodeSchema, type Organization,
 } from "@shared/schema";
 import { comparePasswords, hashPassword, requireAdmin, requireAuth, signIn } from "./auth";
 import { storage } from "./storage";
@@ -18,6 +18,7 @@ import {
   rotateEmailCode,
   verifyEmailCode,
 } from "./lib/email-codes";
+import { COMPANY } from "@shared/company";
 import { TRIAL_DAYS, createCheckoutSession } from "./lib/billing";
 import { publicOrg } from "./lib/public-org";
 import { toSafeUser } from "./lib/safe-user";
@@ -194,7 +195,8 @@ export function registerRoutes(app: Express): Server {
   app.get("/api/org/:slug", async (req, res) => {
     try {
       const org = await storage.getOrganizationBySlug(req.params.slug);
-      if (!org || org.isActive === false) return res.status(404).json({ message: "Organisation not found" });
+      // A demo is only for whoever opened it: no page of ours should carry words a stranger typed
+      if (!org || org.isActive === false || org.kind === "demo") return res.status(404).json({ message: "Organisation not found" });
       res.json(publicOrg(org));
     } catch {
       res.status(500).json({ message: "Server error" });
@@ -288,6 +290,8 @@ export function registerRoutes(app: Express): Server {
       const org = await storage.createOrganization({
         name: pending.orgName,
         slug: pending.slug,
+        // The code went to our own inbox, so it's us
+        kind: pending.email === COMPANY.email ? "own" : "customer",
         isActive: true,
         trialEndsAt: trialEnd,
       });
@@ -308,7 +312,7 @@ export function registerRoutes(app: Express): Server {
       let checkoutUrl: string | null = null;
       try {
         const baseUrl = process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
-        checkoutUrl = await createCheckoutSession({ org, admin: adminUser, plan: pending.plan ?? "monthly", baseUrl });
+        if (org.kind === "customer") checkoutUrl = await createCheckoutSession({ org, admin: adminUser, plan: pending.plan ?? "monthly", baseUrl });
       } catch (billingError) {
         console.error("Signup checkout session failed (continuing without card):", billingError);
       }
@@ -335,6 +339,9 @@ export function registerRoutes(app: Express): Server {
     res.json(toSafeUser(req.user));
   });
 
+  /** What people who work there may see of their workplace. */
+  const insideOrg = (org: Organization) => ({ ...publicOrg(org), latenessGraceMinutes: org.latenessGraceMinutes ?? 5, timezone: org.timezone ?? "Europe/London", breakRule: org.breakRule, trialEndsAt: org.trialEndsAt, demo: org.kind === "demo" });
+
   // Return the current user's organisation info
   app.get("/api/organization", requireAuth, async (req, res) => {
     try {
@@ -342,7 +349,7 @@ export function registerRoutes(app: Express): Server {
       if (!req.user!.organizationId!) return res.status(404).json({ message: "No organisation" });
       const org = await storage.getOrganization(req.user!.organizationId!);
       if (!org) return res.status(404).json({ message: "Organisation not found" });
-      res.json({ ...publicOrg(org), latenessGraceMinutes: org.latenessGraceMinutes ?? 5, timezone: org.timezone ?? "Europe/London", trialEndsAt: org.trialEndsAt });
+      res.json(insideOrg(org));
     } catch {
       res.status(500).json({ message: "Server error" });
     }
@@ -379,7 +386,7 @@ export function registerRoutes(app: Express): Server {
       const org = await storage.updateOrganization(req.user!.organizationId!, data);
       // A workplace that stops using faces has no reason to keep them
       if (data.faceCheck === false) await storage.clearFacesForOrganization(org.id);
-      res.json({ ...publicOrg(org), latenessGraceMinutes: org.latenessGraceMinutes ?? 5, timezone: org.timezone ?? "Europe/London" });
+      res.json(insideOrg(org));
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ message: error.errors[0]?.message || "Invalid settings", errors: error.errors });

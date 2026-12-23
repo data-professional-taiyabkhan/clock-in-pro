@@ -1,10 +1,9 @@
-/** Worker thread: one face check at a time, off the main thread so the rest of the site never waits for it. */
-import { parentPort, workerData } from "worker_threads";
+/** One face check at a time, in a process of its own so the rest of the site never waits for it (see index.ts). */
 import { poseOf } from "../../../shared/face";
 import { PARTS, alignFace, decodeJpeg, embed, findFaces, lightAndSharpness, loadEngine, partOf, realness } from "./engine";
 import type { Reading } from "./types";
 
-const ready = loadEngine(workerData.modelDir as string);
+const ready = loadEngine(process.argv[2]);
 
 async function read(jpeg: Uint8Array, withParts: boolean): Promise<Reading> {
   await ready;
@@ -32,14 +31,17 @@ async function read(jpeg: Uint8Array, withParts: boolean): Promise<Reading> {
   };
 }
 
+const answer = (msg: object) => process.send!(msg);
 let queue: Promise<unknown> = Promise.resolve();
-parentPort!.on("message", (msg: { id: number; jpeg: Uint8Array; parts: boolean }) => {
+process.on("message", (msg: { id: number; jpeg: Uint8Array; parts: boolean }) => {
   queue = queue.then(async () => {
     try {
-      parentPort!.postMessage({ id: msg.id, reading: await read(msg.jpeg, msg.parts) });
+      answer({ id: msg.id, reading: await read(msg.jpeg, msg.parts) });
     } catch (error) {
-      parentPort!.postMessage({ id: msg.id, error: error instanceof Error ? error.message : String(error) });
+      answer({ id: msg.id, error: error instanceof Error ? error.message : String(error) });
     }
   });
 });
-ready.then(() => parentPort!.postMessage({ ready: true })).catch((e) => { throw e; });
+// If the app goes, so does this
+process.on("disconnect", () => process.exit());
+ready.then(() => answer({ ready: true })).catch((e) => { throw e; });

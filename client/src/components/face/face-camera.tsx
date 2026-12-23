@@ -1,8 +1,9 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { KeyRound } from "lucide-react";
 import { useFaceCheck, type Purpose, type Step } from "@/lib/face/use-face-check";
+import { cameInAt } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
-import { BigButton, ClockScreen, Done, Stopped } from "./clock-screen";
+import { BigButton, ClockScreen, Done, Stopped, arrived } from "./clock-screen";
 
 const ASPECT = 0.78; // width / height of the camera window
 
@@ -17,6 +18,8 @@ interface FaceCameraProps {
   firstName?: string;
   /** Shown once they're in, e.g. "Your shift is 09:00 to 17:00". */
   doneNote?: string;
+  /** The server has said yes. The tick is still on screen. */
+  onSaved?: () => void;
   onDone: () => void;
   onClose: () => void;
   onUsePin?: () => void;
@@ -24,7 +27,7 @@ interface FaceCameraProps {
 }
 
 /** The face check, full screen. It takes the pictures by itself: no buttons to find while you hold the phone. */
-export function FaceCamera({ purpose, firstName, doneNote, onDone, onClose, onUsePin, onSetUp }: FaceCameraProps) {
+export function FaceCamera({ purpose, firstName, doneNote, onSaved, onDone, onClose, onUsePin, onSetUp }: FaceCameraProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const { view, step, hint, notice, progress, retry } = useFaceCheck(purpose, videoRef, ASPECT);
   const done = view.kind === "done";
@@ -32,9 +35,10 @@ export function FaceCamera({ purpose, firstName, doneNote, onDone, onClose, onUs
 
   useEffect(() => {
     if (!done) return;
+    onSaved?.();
     const t = setTimeout(onDone, purpose === "clock-in" ? 2600 : 2000);
     return () => clearTimeout(t);
-  }, [done, onDone, purpose]);
+  }, [done, onDone, onSaved, purpose]);
 
   const title = view.kind === "starting" ? "Starting the camera" : view.kind === "checking" ? "Checking" : notice ? "Not quite" : PROMPT[step];
   const line = view.kind === "starting" ? "Allow the camera if your phone asks" : view.kind === "checking" ? "One second" : notice || hint;
@@ -65,7 +69,7 @@ export function FaceCamera({ purpose, firstName, doneNote, onDone, onClose, onUs
       </div>
 
       {done && (purpose === "clock-in"
-        ? <Done at={view.attendance?.clockInTime} title={`You're in${firstName ? `, ${firstName}` : ""}`} note={doneNote} />
+        ? <Done at={view.attendance && cameInAt(view.attendance)} title={arrived(firstName, view.back)} note={doneNote} />
         : <Done title="That's your face saved" note={doneNote ?? "From now on it's look, turn, done."} />)}
 
       {stopped && (

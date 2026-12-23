@@ -14,15 +14,18 @@ import { registerScheduleRoutes } from "./routes/schedules.routes";
 import { registerStaffRoutes } from "./routes/staff.routes";
 import { registerSiteRoutes } from "./routes/site.routes";
 import { registerAttendanceRoutes } from "./routes/attendance.routes";
+import { registerDemoRoutes } from "./routes/demo.routes";
 import { securityHeaders } from "./middleware/security-headers";
 import { setupAuth } from "./auth";
 import { storage } from "./storage";
 import { requireActiveSubscription } from "./middleware/entitlement";
+import { demoLimits } from "./middleware/demo-limits";
 import { startTrialExpiryReminderJob } from "./jobs/trial-expiry-reminder";
 import { startAutoClockoutJob } from "./jobs/auto-clockout";
 import { startBillingSyncJob } from "./jobs/sync-billing-quantity";
 import { startTidyUpJob } from "./jobs/tidy-up";
 import { warmUpFaceCheck } from "./lib/face";
+import { getStripeReady } from "./lib/stripe";
 import path from "path";
 import { fileURLToPath } from "url";
 import { log } from "./lib/log";
@@ -49,6 +52,8 @@ app.use(express.json({ limit: "200kb" }));
 
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) return next();
+  // Railway asks every few seconds, and it would be all the log ever said
+  if (req.path === "/api/health") return next();
   const start = Date.now();
   // Only what was asked for and how it went. Never the content, and never the secret part of a set-up link.
   const where = req.path.replace(/^(\/api\/setup\/).+/, "$1…");
@@ -60,6 +65,7 @@ app.use((req, res, next) => {
   // Sessions first, then the entitlement gate, then every API route.
   // (Express only runs middleware for routes registered after it.)
   setupAuth(app);
+  app.use(demoLimits);
   app.use("/api", requireActiveSubscription);
 
   const server = await registerRoutes(app);
@@ -71,6 +77,7 @@ app.use((req, res, next) => {
   registerStaffRoutes(app);
   registerSiteRoutes(app);
   registerAttendanceRoutes(app);
+  registerDemoRoutes(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
@@ -110,6 +117,7 @@ app.use((req, res, next) => {
     startAutoClockoutJob();
     startBillingSyncJob();
     startTidyUpJob();
+    void getStripeReady();
 
     // Load the face models once after every deploy: if one is missing, the log says so now and not at somebody's clock-in
     if (!isDev) warmUpFaceCheck();

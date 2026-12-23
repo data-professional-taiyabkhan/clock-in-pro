@@ -1,3 +1,4 @@
+import { bill, billLines, inWords, pounds, type Plan } from "@shared/price";
 import { Resend } from "resend";
 import { COMPANY } from "@shared/company";
 import { getEnvironment } from "./environment";
@@ -27,6 +28,8 @@ async function send(to: string, subject: string, html: string, text: string): Pr
     console.warn(`[email] RESEND_API_KEY not set — skipping email to ${to}: ${subject}`);
     return { ok: false, skipped: true };
   }
+  // Made-up people, in the demo: .example addresses belong to nobody
+  if (to.endsWith(".example")) return { ok: false, skipped: true };
   try {
     const env = getEnvironment();
     const finalSubject = env === "production" ? subject : `[${env.toUpperCase()}] ${subject}`;
@@ -198,25 +201,26 @@ Didn't ask for this? Ignore this email and your password stays the same.`;
 export async function sendChargingStartsEmail(params: { to: string; firstName: string; organisationName: string; from: Date; seats: number }) {
   const when = params.from.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const people = `${params.seats} ${params.seats === 1 ? "person" : "people"}`;
-  const cost = `£${(params.seats * 3.5).toFixed(2)}`;
+  const cost = pounds(bill("monthly", params.seats));
+  const price = `${inWords("monthly")}, or ${inWords("annual")} if you pay yearly`;
   const link = `${APP_URL}/settings#billing`;
   const html = layout({
-    preheader: `From ${when} it's £3.50 a month for each person who clocks in.`,
+    preheader: `From ${when} it's ${inWords("monthly")}.`,
     title: "Clock-In Pro won't be free for much longer",
-    body: `<p style="margin:0;">Hi ${escapeHtml(params.firstName)}, it's been free while we got going. From <b style="color:${INK};">${when}</b> it will cost £3.50 a month for each person who clocks in, or £3.00 if you pay yearly. Managers are free.</p>
+    body: `<p style="margin:0;">Hi ${escapeHtml(params.firstName)}, it's been free while we got going. From <b style="color:${INK};">${when}</b> it will cost ${price}. Managers are free.</p>
 <p style="margin:14px 0 0;">${escapeHtml(params.organisationName)} has ${people} today, so that's about <b style="color:${INK};">${cost}</b> a month.</p>
 <p style="margin:14px 0 0;">To carry on, add a card before then. Nothing is taken until that day. If you'd rather stop, you don't have to do anything. Just download your hours first.</p>`,
     cta: { label: "Add a card", href: link },
   });
   const text = `Hi ${params.firstName},
 
-Clock-In Pro has been free while we got going. From ${when} it will cost £3.50 a month for each person who clocks in, or £3.00 if you pay yearly. Managers are free.
+Clock-In Pro has been free while we got going. From ${when} it will cost ${price}. Managers are free.
 
 ${params.organisationName} has ${people} today, so that's about ${cost} a month.
 
 To carry on, add a card before then: ${link}
 Nothing is taken until that day. If you'd rather stop, you don't have to do anything. Just download your hours first.`;
-  return send(params.to, `Clock-In Pro will cost £3.50 a month per person from ${when}`, html, text);
+  return send(params.to, `What Clock-In Pro will cost from ${when}`, html, text);
 }
 
 /** Sent by the daily job to organisations whose free time is ending and who have no card on file. */
@@ -227,34 +231,34 @@ export async function sendTrialExpiringEmail(params: { to: string; firstName: st
     title: `Your free month ends in ${days}`,
     body: `<p style="margin:0;">Hi ${escapeHtml(params.firstName)}, the free month for <b style="color:${INK};">${escapeHtml(params.organisationName)}</b> ends in ${days} and there's no card on file yet. Add one now so your team keeps clocking in without interruption.</p>`,
     cta: { label: "Add a card", href: `${APP_URL}/` },
-    footnote: "£3.50 per active employee per month, or £3.00 on the annual plan. Admin seats are free. Cancel anytime.",
+    footnote: `${inWords("monthly")}, or ${inWords("annual")} if you pay yearly. Managers are free, and you can cancel whenever you like.`,
   });
   const text = `Hi ${params.firstName},
 
 The free month for ${params.organisationName} ends in ${days} and there's no card on file yet. Add one here: ${APP_URL}/
 
-£3.50 per active employee per month, or £3.00 on the annual plan. Admin seats are free. Cancel anytime.`;
+${inWords("monthly")}, or ${inWords("annual")} if you pay yearly. Managers are free, and you can cancel whenever you like.`;
   return send(params.to, `Your Clock-In Pro free month ends in ${days}`, html, text);
 }
 
 /** Sent from the Stripe trial_will_end webhook (3 days before the first charge). */
-export async function sendTrialEndingEmail(params: { to: string; firstName: string; organisationName: string; seats: number; pricePerSeat: number; plan: "monthly" | "annual"; trialEndsAt: Date | null }) {
+export async function sendTrialEndingEmail(params: { to: string; firstName: string; organisationName: string; seats: number; plan: Plan; trialEndsAt: Date | null }) {
   const when = params.trialEndsAt ? params.trialEndsAt.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "in 3 days";
-  const perPeriod = params.plan === "annual" ? params.seats * params.pricePerSeat * 12 : params.seats * params.pricePerSeat;
-  const seats = `${params.seats} active employee${params.seats === 1 ? "" : "s"}`;
-  const cadence = params.plan === "annual" ? " per month, billed annually" : " per month";
+  const amount = pounds(bill(params.plan, params.seats), true);
+  const lines = billLines(params.plan, params.seats).map(([what]) => what).join(" and ");
+  const often = params.plan === "annual" ? "for the year" : "for the month";
   const html = layout({
     preheader: `Your first charge for ${params.organisationName} is on ${when}.`,
     title: "Your free month is ending",
-    body: `<p style="margin:0;">Hi ${escapeHtml(params.firstName)}, the free month for <b style="color:${INK};">${escapeHtml(params.organisationName)}</b> ends on <b style="color:${INK};">${when}</b>. Your card will then be charged for <b style="color:${INK};">${seats}</b> at £${params.pricePerSeat.toFixed(2)} each${cadence}: about <b style="color:${INK};">£${perPeriod.toFixed(2)}</b>.</p>
-<p style="margin:14px 0 0;">Nothing to do if that looks right. To change plan, update your card or cancel, open Billing in your dashboard.</p>`,
+    body: `<p style="margin:0;">Hi ${escapeHtml(params.firstName)}, the free month for <b style="color:${INK};">${escapeHtml(params.organisationName)}</b> ends on <b style="color:${INK};">${when}</b>. Your card will then be charged <b style="color:${INK};">${amount}</b> ${often}: ${lines}.</p>
+<p style="margin:14px 0 0;">Nothing to do if that looks right. To pay another way, change your card or cancel, open Settings, then Billing.</p>`,
     cta: { label: "Open billing", href: `${APP_URL}/` },
   });
   const text = `Hi ${params.firstName},
 
-The free month for ${params.organisationName} ends on ${when}. Your card will then be charged for ${seats} at £${params.pricePerSeat.toFixed(2)} each${cadence}: about £${perPeriod.toFixed(2)}.
+The free month for ${params.organisationName} ends on ${when}. Your card will then be charged ${amount} ${often}: ${lines}.
 
-Change plan, update your card or cancel: ${APP_URL}/`;
+Pay another way, change your card or cancel: ${APP_URL}/settings#billing`;
   return send(params.to, "Your Clock-In Pro free month is ending", html, text);
 }
 

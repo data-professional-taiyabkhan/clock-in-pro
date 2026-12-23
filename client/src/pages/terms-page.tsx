@@ -1,5 +1,6 @@
 import { Link } from "wouter";
 import { COMPANY } from "@shared/company";
+import { inWords } from "@shared/price";
 import { CHARGING } from "@/lib/billing";
 import { Reading } from "@/components/layout/marketing-layout";
 
@@ -43,7 +44,7 @@ export default function TermsPage() {
           ) : (
             <ul>
               <li>Your first 30 days are free. You add a card when you sign up, and nothing is taken until they're over.</li>
-              <li>After that it's £3.50 a month for each member of staff who can clock in, or £36 a year each if you pay yearly. Managers are free.</li>
+              <li>After that it's {inWords("monthly")}, or {inWords("annual")} if you pay yearly. Managers are free.</li>
               <li>When you add someone partway through, you pay for the part that's left. When you stop someone's account, the unused part comes off your next bill.</li>
               <li>We're not registered for VAT, so there's none to add. If that changes, we'll tell you before it affects your bill.</li>
               <li>If a payment fails we'll try again for a few days and tell you. If it still doesn't go through, clocking in stops until it's paid. Your records stay where they are.</li>

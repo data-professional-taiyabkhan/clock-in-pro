@@ -13,7 +13,7 @@ export interface Tab {
 /** The boundary ring from the logo marks where you are. */
 const Here = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 60 14" preserveAspectRatio="none" aria-hidden className={cn("pointer-events-none absolute text-fence", className)}>
-    <ellipse cx="30" cy="7" rx="28.5" ry="5.4" fill="none" stroke="currentColor" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
+    <ellipse className="draw" cx="30" cy="7" rx="28.5" ry="5.4" fill="none" stroke="currentColor" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
   </svg>
 );
 
@@ -24,6 +24,8 @@ interface FrameProps {
   /** The workplace's logo or name. */
   title: ReactNode;
   right?: ReactNode;
+  /** Above the header, all the way across. */
+  strip?: ReactNode;
   /** A line above everything, such as billing news. */
   banner?: ReactNode;
   narrow?: boolean;
@@ -31,12 +33,14 @@ interface FrameProps {
 }
 
 /** Sections along the top on a computer, along the bottom on a phone where thumbs are. */
-export function Frame({ tabs, title, right, banner, narrow, children }: FrameProps) {
+export function Frame({ tabs, title, right, strip, banner, narrow, children }: FrameProps) {
   const [location] = useLocation();
+  const tab = tabs.find((t) => isAt(t.href, location))?.href;
   const width = narrow ? "max-w-3xl" : "max-w-[1240px]";
   return (
     <div className="flex min-h-[100dvh] flex-col">
-      <header className="z-40 md:sticky md:top-0 md:border-b md:border-border md:bg-background">
+      {strip}
+      <header className="relative z-40 md:sticky md:top-0 md:border-b md:border-border md:bg-background">
         <div className={cn("mx-auto flex h-16 items-center gap-6 px-4 sm:px-6", width)}>
           <div className="flex min-w-0 flex-1 items-center md:flex-none">{title}</div>
           <nav aria-label="Sections" className="hidden flex-1 items-center gap-1 md:flex">
@@ -63,7 +67,9 @@ export function Frame({ tabs, title, right, banner, narrow, children }: FramePro
       </header>
 
       {banner && <div className={cn("mx-auto w-full px-4 pt-1 sm:px-6 md:pt-5", width)}>{banner}</div>}
-      <main className={cn("mx-auto flex w-full flex-1 flex-col px-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 md:pb-16 md:pt-10", width)}>{children}</main>
+      <main className={cn("mx-auto flex w-full flex-1 flex-col px-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 md:pb-16 md:pt-10", width)}>
+        <div key={tab} className="tab-in flex flex-1 flex-col">{children}</div>
+      </main>
 
       <nav aria-label="Sections" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden">
         <div className="mx-auto flex max-w-lg">
@@ -105,9 +111,9 @@ export function WorkplaceName({ org }: { org?: { name: string; logoUrl: string |
   );
 }
 
-/** While a page's data is on its way. Quiet: it's usually gone before anyone reads it. */
+/** While a page is on its way. It only shows if the wait is long enough to notice. */
 export const Waiting = () => (
   <div className="grid min-h-[100dvh] place-items-center" role="status" aria-label="Loading">
-    <BrandMark className="h-14 w-14 animate-pulse" />
+    <BrandMark className="skeleton h-14 w-14" />
   </div>
 );

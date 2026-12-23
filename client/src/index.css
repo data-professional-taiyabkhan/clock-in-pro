@@ -164,6 +164,14 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Changing tabs: the new page fades in over a moment and the ring draws itself. Opacity only, so nothing jumps. */
+.tab-in { animation: tabIn 0.16s ease-out backwards; }
+.draw { animation: draw 0.36s ease-out backwards; }
+.skeleton { animation: tabIn 0.2s 0.25s ease-out both, pulse 2s 0.5s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+@keyframes tabIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes draw { from { stroke-dasharray: 0 280; } to { stroke-dasharray: 280 280; } }
+@keyframes pulse { 50% { opacity: 0.5; } }
+
 /* Face check: the chasing ring, the turn arrows, and the logo's clock hands swinging into a tick */
 .fc-chase { animation: fcChase 1.1s linear infinite; }
 .fc-arrow { animation: fcArrow 1s ease-in-out infinite; }

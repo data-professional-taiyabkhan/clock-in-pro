@@ -1,32 +1,36 @@
 /**
- * Stripe billing helpers shared by signup, the billing routes, webhooks,
- * the entitlement middleware and background jobs.
+ * Who pays, how much, and what happens when they don't. Shared by sign-up, the billing routes,
+ * Stripe's messages, the entitlement middleware and the background jobs. The accounts themselves are in stripe.ts.
  *
  * Until CHARGING_FROM is set, Clock-In Pro is free: nobody is asked for a card and nothing runs out.
+ * Once it's set, every business gets a free month. A card is saved at sign-up through Stripe Checkout,
+ * so paying starts by itself on day 31. Managers are never counted.
  *
- * Once it's set: every organisation gets a 30-day free month. A card is collected at
- * signup through Stripe Checkout (subscription mode with a trial), so billing
- * starts automatically on day 31 for each active employee. Admin seats are free.
+ * Our own workplace (kind "own") practises with pretend cards at any time, and is never stopped.
  */
 import type Stripe from "stripe";
 import { storage } from "../storage";
 import type { Organization, Subscription, User } from "@shared/schema";
-
-export type Plan = "monthly" | "annual";
+import { bill, inWords, type Plan } from "@shared/price";
+import { canCharge, shelfOf, tillFor, type Till } from "./stripe";
 
 export const TRIAL_DAYS = 30;
-export const PRICE_PER_SEAT: Record<Plan, number> = { monthly: 3.5, annual: 3.0 };
 /** Subscription statuses that keep the organisation usable. past_due is tolerated while Stripe retries. */
 export const ENTITLED_STATUSES = ["active", "trialing", "past_due"];
-const STRIPE_API_VERSION = "2026-04-22.dahlia";
 
 /** The day customers start paying, from the CHARGING_FROM setting (2027-03-01, say). See "Starting to charge" in the README. */
 const CHARGING_FROM = ((day?: string) => {
   if (!day) return null;
   const date = new Date(`${day}T00:00:00Z`);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(day) && !isNaN(date.getTime())) return date;
-  console.error(`[billing] CHARGING_FROM should be a date like 2027-03-01, not "${day}". Nobody is being charged.`);
-  return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || isNaN(date.getTime())) {
+    console.error(`[billing] CHARGING_FROM should be a date like 2027-03-01, not "${day}". Nobody is being charged.`);
+    return null;
+  }
+  if (!canCharge()) {
+    console.error("[billing] CHARGING_FROM is set, but there's no live Stripe key in STRIPE_LIVE_KEY. Nobody is being charged.");
+    return null;
+  }
+  return date;
 })(process.env.CHARGING_FROM?.trim());
 
 export const chargingFrom = () => CHARGING_FROM;
@@ -39,31 +43,9 @@ export function freeUntil(org: Pick<Organization, "trialEndsAt">): Date | null {
   return own > CHARGING_FROM ? own : CHARGING_FROM;
 }
 
-let stripeClient: Stripe | null | undefined;
-
-export const isStripeConfigured = () => !!process.env.STRIPE_SECRET_KEY;
-
-export async function getStripe(): Promise<Stripe | null> {
-  if (stripeClient !== undefined) return stripeClient;
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) {
-    stripeClient = null;
-    return null;
-  }
-  const StripeCtor = (await import("stripe")).default;
-  stripeClient = new StripeCtor(key, { apiVersion: STRIPE_API_VERSION as any });
-  return stripeClient;
-}
-
-export function getPriceId(plan: Plan): string | undefined {
-  return plan === "annual" ? process.env.STRIPE_PRICE_ID_ANNUAL : process.env.STRIPE_PRICE_ID_MONTHLY;
-}
-
-export function planFromPriceId(priceId?: string | null): Plan | null {
-  if (!priceId) return null;
-  if (priceId === process.env.STRIPE_PRICE_ID_ANNUAL) return "annual";
-  if (priceId === process.env.STRIPE_PRICE_ID_MONTHLY) return "monthly";
-  return null;
+/** Where this workplace pays at the moment, or null while it doesn't have to. */
+export function paysAt(org: Pick<Organization, "kind">): Till | null {
+  return org.kind === "own" || isCharging() ? tillFor(org) : null;
 }
 
 export function trialDaysRemaining(trialEndsAt: Date | string | null | undefined): number {
@@ -72,11 +54,9 @@ export function trialDaysRemaining(trialEndsAt: Date | string | null | undefined
 }
 
 /** Get or create the Stripe customer for an organisation. */
-export async function ensureBillingCustomer(org: Organization, admin: User): Promise<string> {
+async function ensureBillingCustomer(stripe: Stripe, org: Organization, admin: User): Promise<string> {
   const existing = await storage.getBillingCustomer(org.id);
   if (existing) return existing.stripeCustomerId;
-  const stripe = await getStripe();
-  if (!stripe) throw new Error("Stripe is not configured");
   const customer = await stripe.customers.create({
     email: admin.email,
     name: org.name,
@@ -87,25 +67,30 @@ export async function ensureBillingCustomer(org: Organization, admin: User): Pro
 }
 
 /**
- * Create a Checkout session that collects a card and starts a subscription whose
- * trial ends when the organisation's free month ends. Returns null while it's free
- * for everyone, or when Stripe is not configured (local development).
+ * Create a Checkout session that collects a card and starts a subscription, which takes its first payment
+ * when the free month ends. Returns null while it's free for everyone, or when Stripe isn't set up (local development).
  */
 export async function createCheckoutSession(opts: { org: Organization; admin: User; plan: Plan; baseUrl: string }): Promise<string | null> {
-  const stripe = isCharging() ? await getStripe() : null;
-  if (!stripe) return null;
-  const priceId = getPriceId(opts.plan);
-  if (!priceId) throw new Error(`Stripe price for the ${opts.plan} plan is not configured`);
+  const till = paysAt(opts.org);
+  if (!till) return null;
+  const [stripe, { prices }] = await Promise.all([till.stripe(), shelfOf(till)]);
 
-  const customerId = await ensureBillingCustomer(opts.org, opts.admin);
-  // Checkout requires quantity >= 1; the seat sync job corrects it afterwards.
+  const customerId = await ensureBillingCustomer(stripe, opts.org, opts.admin);
+  // Checkout requires quantity >= 1; the seat sync corrects it afterwards.
   const quantity = Math.max(1, await storage.getActiveEmployeeCount(opts.org.id));
-  const trialDays = trialDaysRemaining(freeUntil(opts.org));
+  // Practice pays there and then, to show what a payment looks like
+  const trialDays = till.practice && opts.org.kind === "own" ? 0 : trialDaysRemaining(freeUntil(opts.org));
+  // Checkout needs at least one person, so say how it's really counted
+  const message = opts.org.kind === "own"
+    ? "This is practice, and no money moves. Use the card number 4242 4242 4242 4242, any date that's still to come and any three digits."
+    : `You pay ${inWords(opts.plan)}, starting after your free month. Managers are free. The number updates by itself as people join and leave.`;
 
   const session = await stripe.checkout.sessions.create({
     customer: customerId,
     mode: "subscription",
-    line_items: [{ price: priceId, quantity }],
+    line_items: [{ price: prices[opts.plan], quantity }],
+    // Cards, with Apple Pay and Google Pay. Left to choose, Stripe also offers Klarna, which costs us three times as much.
+    payment_method_types: ["card"],
     payment_method_collection: "always",
     allow_promotion_codes: true,
     subscription_data: {
@@ -117,26 +102,21 @@ export async function createCheckoutSession(opts: { org: Organization; admin: Us
           }
         : {}),
     },
-    // Checkout needs at least one person, so say how it's really counted
-    custom_text: {
-      submit: {
-        message: `You pay £${PRICE_PER_SEAT[opts.plan].toFixed(2)} a month for each member of staff who can clock in${opts.plan === "annual" ? ", billed once a year" : ""}, starting after your free month. Managers are free. The number updates by itself as people join and leave.`,
-      },
-    },
-    success_url: `${opts.baseUrl}/?billing=success`,
-    cancel_url: `${opts.baseUrl}/?billing=cancelled`,
+    custom_text: { submit: { message } },
+    success_url: opts.org.kind === "own" ? `${opts.baseUrl}/settings?billing=practised#billing` : `${opts.baseUrl}/?billing=success`,
+    cancel_url: opts.org.kind === "own" ? `${opts.baseUrl}/settings#billing` : `${opts.baseUrl}/?billing=cancelled`,
     metadata: { organisationId: String(opts.org.id) },
-  } as any);
+  });
 
   return session.url ?? null;
 }
 
-export async function createPortalSession(orgId: number, returnUrl: string): Promise<string | null> {
-  const stripe = await getStripe();
-  if (!stripe) return null;
-  const customer = await storage.getBillingCustomer(orgId);
+export async function createPortalSession(org: Organization, returnUrl: string): Promise<string | null> {
+  const till = paysAt(org);
+  const customer = till && (await storage.getBillingCustomer(org.id));
   if (!customer) return null;
-  const session = await stripe.billingPortal.sessions.create({ customer: customer.stripeCustomerId, return_url: returnUrl });
+  const [stripe, { portal }] = await Promise.all([till.stripe(), shelfOf(till)]);
+  const session = await stripe.billingPortal.sessions.create({ customer: customer.stripeCustomerId, configuration: portal, return_url: returnUrl });
   return session.url;
 }
 
@@ -171,18 +151,8 @@ export function extractSubFields(sub: any) {
   };
 }
 
-/** Insert or update the local mirror of a Stripe subscription. */
-export async function upsertSubscription(sub: any, organisationId?: number): Promise<Subscription | null> {
-  let orgId = organisationId ?? (sub.metadata?.organisationId ? parseInt(sub.metadata.organisationId, 10) : undefined);
-  if (!orgId) {
-    const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer?.id;
-    const customer = customerId ? await storage.getBillingCustomerByStripeId(customerId) : undefined;
-    orgId = customer?.organisationId;
-  }
-  if (!orgId) {
-    console.warn(`[billing] Could not map subscription ${sub.id} to an organisation`);
-    return null;
-  }
+/** Insert or update the local copy of a Stripe subscription. */
+async function upsertSubscription(sub: any, orgId: number): Promise<Subscription> {
   const f = extractSubFields(sub);
   const data = {
     stripePriceId: f.priceId,
@@ -197,28 +167,52 @@ export async function upsertSubscription(sub: any, organisationId?: number): Pro
   return storage.createSubscription({ organisationId: orgId, stripeSubscriptionId: sub.id, ...data });
 }
 
+/**
+ * Copies a subscription Stripe has told us about, if it belongs to a workplace here that pays at that till.
+ * The same Stripe account sells other things, and practice must never count as paying.
+ */
+export async function takeSubscription(till: Till, subscriptionId: string): Promise<{ org: Organization; copy: Subscription; sub: Stripe.Subscription } | null> {
+  const sub = await (await till.stripe()).subscriptions.retrieve(subscriptionId);
+  const customer = await storage.getBillingCustomerByStripeId(typeof sub.customer === "string" ? sub.customer : sub.customer.id);
+  const org = customer && (await storage.getOrganization(customer.organisationId));
+  if (!org || tillFor(org) !== till) return null;
+  return { org, sub, copy: await upsertSubscription(sub, org.id) };
+}
+
 const lastSyncAt = new Map<number, number>();
 
 /** Pull the latest subscription for an org from Stripe (throttled to once per 30s per org). */
-export async function syncSubscriptionFromStripe(orgId: number, force = false): Promise<Subscription | null> {
-  const stripe = await getStripe();
-  if (!stripe) return null;
-  const customer = await storage.getBillingCustomer(orgId);
+export async function syncSubscriptionFromStripe(org: Organization, force = false): Promise<Subscription | null> {
+  const till = paysAt(org);
+  const customer = till && (await storage.getBillingCustomer(org.id));
   if (!customer) return null;
-  const last = lastSyncAt.get(orgId) ?? 0;
-  if (!force && Date.now() - last < 30_000) return (await storage.getSubscription(orgId)) ?? null;
-  lastSyncAt.set(orgId, Date.now());
+  const last = lastSyncAt.get(org.id) ?? 0;
+  if (!force && Date.now() - last < 30_000) return (await storage.getSubscription(org.id)) ?? null;
+  lastSyncAt.set(org.id, Date.now());
 
-  const subs = await stripe.subscriptions.list({ customer: customer.stripeCustomerId, status: "all", limit: 5 });
+  const subs = await (await till.stripe()).subscriptions.list({ customer: customer.stripeCustomerId, status: "all", limit: 5 });
   if (!subs.data.length) return null;
   const best = subs.data.find((s) => ENTITLED_STATUSES.includes(s.status)) ?? subs.data[0];
-  return upsertSubscription(best, orgId);
+  return upsertSubscription(best, org.id);
+}
+
+/** Monthly or yearly, from the price someone's on. Prices never change in Stripe, so each is only looked up once. */
+const plans = new Map<string, Plan>();
+async function planOf(till: Till, priceId: string): Promise<Plan> {
+  const known = plans.get(priceId);
+  if (known) return known;
+  const { prices } = await shelfOf(till);
+  const plan: Plan = priceId === prices.annual ? "annual" : priceId === prices.monthly ? "monthly"
+    : (await (await till.stripe()).prices.retrieve(priceId)).recurring?.interval === "year" ? "annual" : "monthly";
+  plans.set(priceId, plan);
+  return plan;
 }
 
 // ── Entitlement + status ──────────────────────────────────────────────────
 
 /** Cheap DB-only check used by the middleware on every request. */
 export async function isEntitled(org: Organization): Promise<boolean> {
+  if (org.kind !== "customer") return true;
   const until = freeUntil(org);
   if (!until || until > new Date()) return true;
   const sub = await storage.getSubscription(org.id);
@@ -230,62 +224,69 @@ export type BillingReason = "free" | "trial_no_card" | "trial_with_card" | "subs
 export interface BillingStatus {
   isActive: boolean;
   reason: BillingReason;
+  /** Our own workplace, going through the motions with pretend cards. */
+  practice: boolean;
   stripeConfigured: boolean;
   trialEndsAt: string | null;
   trialDaysRemaining: number;
   hasSubscription: boolean;
   paymentFailed: boolean;
   plan: Plan | null;
-  pricePerSeat: number;
   activeEmployees: number;
-  billedSeats: number;
-  estimatedCharge: number;
+  /** What the next payment comes to for today's team, in pence. */
+  bill: number;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   subscriptionStatus: string | null;
 }
 
-export async function computeBillingStatus(orgId: number): Promise<BillingStatus> {
-  const org = await storage.getOrganization(orgId);
-  const activeEmployees = await storage.getActiveEmployeeCount(orgId);
+export async function computeBillingStatus(org: Organization): Promise<BillingStatus> {
+  const activeEmployees = await storage.getActiveEmployeeCount(org.id);
+  const till = paysAt(org);
+  const practice = org.kind === "own" && !!till;
   const base: BillingStatus = {
-    isActive: false,
-    reason: "org_not_found",
-    stripeConfigured: isStripeConfigured(),
+    isActive: true,
+    reason: "free",
+    practice,
+    stripeConfigured: !!till,
     trialEndsAt: null,
     trialDaysRemaining: 0,
     hasSubscription: false,
     paymentFailed: false,
     plan: null,
-    pricePerSeat: PRICE_PER_SEAT.monthly,
     activeEmployees,
-    billedSeats: activeEmployees,
-    estimatedCharge: 0,
+    bill: 0,
     currentPeriodEnd: null,
     cancelAtPeriodEnd: false,
     subscriptionStatus: null,
   };
-  if (!org) return base;
-  if (!isCharging()) return { ...base, isActive: true, reason: "free" };
+  if (!isCharging() && !practice) return base;
+  if (org.kind === "demo") return base;
 
-  let sub = (await storage.getSubscription(orgId)) ?? null;
+  let sub = (await storage.getSubscription(org.id)) ?? null;
   // Re-read from Stripe when the local copy is missing, not entitled, or over an hour old,
-  // so a cancellation or failed payment shows up even if a webhook was missed.
+  // so a cancellation or failed payment shows up even if one of Stripe's messages was missed.
   const stale = !!sub?.updatedAt && Date.now() - new Date(sub.updatedAt).getTime() > 60 * 60 * 1000;
   if (!sub || !ENTITLED_STATUSES.includes(sub.status) || stale) {
     try {
-      const synced = await syncSubscriptionFromStripe(orgId);
+      const synced = await syncSubscriptionFromStripe(org);
       if (synced) sub = synced;
     } catch (e) {
       console.warn("[billing] Stripe sync fallback failed:", e);
     }
   }
+  const has = !!sub && sub.status !== "canceled" && sub.status !== "incomplete_expired";
+  if (practice && !has) return { ...base, subscriptionStatus: sub?.status ?? null };
 
-  const until = freeUntil(org)!;
-  const trialActive = until > new Date();
+  const until = freeUntil(org);
+  const trialActive = !!until && until > new Date();
   const subEntitled = !!sub && ENTITLED_STATUSES.includes(sub.status);
-  const plan = planFromPriceId(sub?.stripePriceId) ?? "monthly";
-  const pricePerSeat = PRICE_PER_SEAT[plan];
+  let plan: Plan = "monthly";
+  try {
+    if (sub && till) plan = await planOf(till, sub.stripePriceId);
+  } catch (e) {
+    console.warn("[billing] Couldn't look up the price someone's on:", e);
+  }
   const trialEndsAt = sub?.trialEndsAt ?? until;
 
   let reason: BillingReason;
@@ -297,16 +298,14 @@ export async function computeBillingStatus(orgId: number): Promise<BillingStatus
 
   return {
     ...base,
-    isActive: trialActive || subEntitled,
+    isActive: practice || trialActive || subEntitled,
     reason,
-    trialEndsAt: new Date(trialEndsAt).toISOString(),
+    trialEndsAt: trialEndsAt ? new Date(trialEndsAt).toISOString() : null,
     trialDaysRemaining: trialDaysRemaining(trialEndsAt),
-    hasSubscription: !!sub && sub.status !== "canceled" && sub.status !== "incomplete_expired",
+    hasSubscription: has,
     paymentFailed: sub?.status === "past_due",
     plan: sub ? plan : null,
-    pricePerSeat,
-    billedSeats: activeEmployees,
-    estimatedCharge: Math.round(activeEmployees * pricePerSeat * (plan === "annual" ? 12 : 1) * 100) / 100,
+    bill: bill(plan, activeEmployees),
     currentPeriodEnd: sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd).toISOString() : null,
     cancelAtPeriodEnd: !!sub?.cancelAtPeriodEnd,
     subscriptionStatus: sub?.status ?? null,

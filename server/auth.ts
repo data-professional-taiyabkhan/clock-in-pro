@@ -23,12 +23,16 @@ async function comparePasswords(supplied: string, stored: string): Promise<boole
   return bcrypt.compare(supplied, stored);
 }
 
-/** Start a signed-in session. Always a new one, so a session id someone planted earlier is worthless. */
-export function signIn(req: Request, userId: number): Promise<void> {
+/**
+ * Start a signed-in session. Always a new one, so a session id someone planted earlier is worthless.
+ * `before` is who they were signed in as when they went to look round the demo, so leaving it takes them back.
+ */
+export function signIn(req: Request, userId: number, before?: number): Promise<void> {
   return new Promise((resolve, reject) => {
     req.session.regenerate((error) => {
       if (error) return reject(error);
       (req.session as any).userId = userId;
+      if (before) (req.session as any).before = before;
       req.session.save((e) => (e ? reject(e) : resolve()));
     });
   });

@@ -78,6 +78,22 @@ const RATE_LIMITS = {
     maxAttempts: 15,
     blockDurationMs: 30 * 60 * 1000,
     skipSuccessfulRequests: false
+  },
+
+  // Made-up cafés to look round: 10 an hour per IP, each a few hundred rows
+  demo: {
+    windowMs: 60 * 60 * 1000,
+    maxAttempts: 10,
+    blockDurationMs: 60 * 60 * 1000,
+    skipSuccessfulRequests: false
+  },
+
+  // Messages that claim to be from Stripe but that Stripe has never heard of: each one costs a question to Stripe
+  strangers: {
+    windowMs: 10 * 60 * 1000,
+    maxAttempts: 20,
+    blockDurationMs: 30 * 60 * 1000,
+    skipSuccessfulRequests: false
   }
 };
 
@@ -89,6 +105,8 @@ const RATE_LIMIT_LABELS: Record<string, string> = {
   signup: "signup",
   passwordReset: "password reset",
   emailCode: "code",
+  demo: "demo",
+  strangers: "message",
 };
 
 export class RateLimiter {

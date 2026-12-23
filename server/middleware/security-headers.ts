@@ -21,7 +21,8 @@ const policy = (script: string) =>
     "default-src 'self'",
     `script-src 'self' ${script}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    // The map a manager puts their site on
+    "img-src 'self' data: blob: https://tile.openstreetmap.org",
     "font-src 'self'",
     "media-src 'self' blob:",
     "worker-src 'self' blob:",

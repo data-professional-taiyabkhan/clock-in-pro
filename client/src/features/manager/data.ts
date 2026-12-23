@@ -1,4 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
+import { fetchAhead } from "@/lib/ahead";
+import { addDays, endOfMonth, startOfMonth, startOfWeek } from "@/lib/dates";
+import { dateKeyOf } from "@/lib/format";
 import { apiRequest } from "@/lib/queryClient";
 import { refresh } from "@/lib/session";
 import type { ClockIn } from "@/lib/attendance";
@@ -25,6 +28,8 @@ export interface Cell {
     lateMinutes: number;
     leftEarlyMinutes: number;
     onShiftNow: boolean;
+    /** Still on shift, but on a break since then. */
+    onBreakSince: string | null;
     clockInAt: string | null;
     clockOutAt: string | null;
     workedMinutes: number;
@@ -46,20 +51,28 @@ export const useSites = () => useQuery<Location[]>({ queryKey: [SITES] });
 /** Who works where. */
 export const usePairs = () => useQuery<{ userId: number; locationId: number }[]>({ queryKey: [PAIRS] });
 export const useUsualHours = () => useQuery<{ contracts: Record<number, UsualHours> }>({ queryKey: [USUAL] });
+const rotaFor = (from: string, to: string) => ({ queryKey: [ROTA, from, to], queryFn: () => apiRequest(`/api/rota?from=${from}&to=${to}`) });
+const hoursFor = (from: string, to: string) => ({ queryKey: [HOURS, from, to], queryFn: () => apiRequest(`/api/attendance?from=${from}&to=${to}`) });
 export const useRota = (from: string, to: string, live = false) =>
   useQuery<Rota>({
-    queryKey: [ROTA, from, to],
-    queryFn: () => apiRequest(`/api/rota?from=${from}&to=${to}`),
+    ...rotaFor(from, to),
     placeholderData: (old) => old,
     ...(live ? { refetchInterval: 60_000, refetchOnWindowFocus: "always" as const, staleTime: 0 } : { staleTime: 60_000 }),
   });
 export const useHours = (from: string, to: string, live = false) =>
   useQuery<ClockIn[]>({
-    queryKey: [HOURS, from, to],
-    queryFn: () => apiRequest(`/api/attendance?from=${from}&to=${to}`),
+    ...hoursFor(from, to),
     placeholderData: (old) => old,
     ...(live ? { refetchInterval: 60_000, refetchOnWindowFocus: "always" as const, staleTime: 0 } : { staleTime: 30_000 }),
   });
+
+/** What Today needs, and then what every other tab opens on, so none of them has to start empty. */
+export function managerAhead() {
+  const today = dateKeyOf(Date.now());
+  const monday = startOfWeek(today);
+  fetchAhead([STAFF], [SITES], [PAIRS], [USUAL], rotaFor(addDays(today, -1), today), hoursFor(addDays(today, -14), today));
+  return () => fetchAhead(rotaFor(monday, addDays(monday, 6)), hoursFor(monday, addDays(monday, 6)), rotaFor(addDays(monday, 7), addDays(monday, 13)), hoursFor(addDays(monday, -7), addDays(monday, -1)), hoursFor(startOfMonth(today), endOfMonth(today)));
+}
 
 export const refreshRota = () => refresh(ROTA, USUAL, HOURS);
 export const refreshHours = () => refresh(HOURS, ROTA);

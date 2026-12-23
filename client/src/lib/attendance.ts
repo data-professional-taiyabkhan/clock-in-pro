@@ -1,5 +1,5 @@
 import type { AttendanceRecord } from "@shared/schema";
-import { MAX_SHIFT_HOURS, wholeMinutes } from "@shared/attendance";
+import { breakMinutes, workedMinutes } from "@shared/attendance";
 
 export type ClockIn = Omit<AttendanceRecord, "clockInTime" | "clockOutTime"> & {
   clockInTime: string;
@@ -13,10 +13,10 @@ export type ClockIn = Omit<AttendanceRecord, "clockInTime" | "clockOutTime"> & {
   } | null;
 };
 
-/** Minutes worked, counted between the times as they're shown, so a card always adds up. An open clock-in counts up to now. */
-export function minutesOf(r: Pick<ClockIn, "clockInTime" | "clockOutTime">): number {
-  const from = new Date(r.clockInTime).getTime();
-  const to = r.clockOutTime ? new Date(r.clockOutTime).getTime() : Math.min(Date.now(), from + MAX_SHIFT_HOURS * 3600_000);
-  return Math.max(0, wholeMinutes(to) - wholeMinutes(from));
-}
+/** Minutes to pay for. An open clock-in counts up to now. */
+export const minutesOf = (r: ClockIn) => workedMinutes(r);
 export const totalMinutes = (records: ClockIn[]) => records.reduce((sum, r) => sum + minutesOf(r), 0);
+/** Minutes of break that aren't paid. */
+export const unpaidMinutes = (r: ClockIn) => r.breaks.reduce((sum, b) => sum + (b.paid ? 0 : breakMinutes(b, r)), 0);
+/** When they last walked in: at the start, or back from a break. */
+export const cameInAt = (r: Pick<ClockIn, "clockInTime" | "breaks">) => r.breaks[r.breaks.length - 1]?.to ?? r.clockInTime;

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import type { ClockIn } from "@/lib/attendance";
 import { getUserLocation } from "@/lib/geo";
+import { WHY_NOT, howToFix } from "@/components/face/clock-screen";
 import { FaceFollower, loadFaceTracker, takePicture, type Track } from "./tracker";
 
 export type Purpose = "clock-in" | "set-up";
@@ -9,14 +11,18 @@ export type FaceView =
   | { kind: "starting" }
   | { kind: "scan" }
   | { kind: "checking" }
-  | { kind: "done"; attendance?: { clockInTime: string } }
+  | { kind: "done"; attendance?: Arrival; back?: boolean }
   | { kind: "stopped"; code: string; title: string; text: string };
+
+type Arrival = Pick<ClockIn, "clockInTime" | "breaks">;
 
 interface Reply {
   ok: boolean;
   next?: Step;
   done?: boolean;
-  attendance?: { clockInTime: string };
+  attendance?: Arrival;
+  /** They were on a break, and this brought them back. */
+  back?: boolean;
   problem?: string;
   message?: string;
   restart?: boolean;
@@ -25,8 +31,9 @@ interface Reply {
 /**
  * What the guide asks for. Slightly stricter than the server, so a picture that looks right here passes there.
  * `turned` counts from wherever the head was in the straight picture, so it's the same effort to either side.
+ * `still` is how far it may move from one look to the next: a moving head makes a blurred picture. Nobody is kept waiting longer than `patience`.
  */
-const GUIDE = { minWidth: 0.27, maxWidth: 0.74, offCentre: 0.17, straight: 0.24, turned: 0.39, sideways: 0.25, tooFar: 0.8, dark: 50, hold: 420 };
+const GUIDE = { still: 0.045, patience: 450, minWidth: 0.27, maxWidth: 0.74, offCentre: 0.17, straight: 0.24, turned: 0.39, sideways: 0.25, tooFar: 0.8, dark: 50, hold: 420 };
 
 class Stopped extends Error {
   constructor(public code: string, public title: string, public text: string) { super(title); }
@@ -62,6 +69,7 @@ export function useFaceCheck(purpose: Purpose, videoRef: RefObject<HTMLVideoElem
     let misses = 0;
     let heldSince = 0;
     let straightTurn = 0;
+    let lastTurn = 0;
     let pausedUntil = 0;
     let busy = false;
     let session: Promise<{ id: string; steps: Step[] }>;
@@ -88,7 +96,7 @@ export function useFaceCheck(purpose: Purpose, videoRef: RefObject<HTMLVideoElem
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ purpose, location }),
       });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Stopped(body.code ?? String(res.status), TITLES[body.code as string] ?? "You can't clock in right now", body.message ?? "Try again in a moment.");
+      if (!res.ok) throw new Stopped(body.code ?? String(res.status), TITLES[body.code as string] ?? "You can't clock in right now", (body.message ?? "Try again in a moment.") + howToFix(body.code));
       return body as { id: string; steps: Step[] };
     };
 
@@ -148,7 +156,7 @@ export function useFaceCheck(purpose: Purpose, videoRef: RefObject<HTMLVideoElem
       stream?.getTracks().forEach((t) => t.stop());
       navigator.vibrate?.([30, 60, 30]);
       setProgress(1);
-      setView({ kind: "done", attendance: reply.attendance });
+      setView({ kind: "done", attendance: reply.attendance, back: reply.back });
     };
 
     const capture = async (video: HTMLVideoElement) => {
@@ -204,13 +212,15 @@ export function useFaceCheck(purpose: Purpose, videoRef: RefObject<HTMLVideoElem
       if (!t) { setHint("Keep your face in the ring"); setProgress(0); heldSince = 0; return; }
       const way = want === "left" ? 1 : -1;
       const moved = (t.turn - straightTurn) * way;
+      const still = Math.abs(t.turn - lastTurn) < GUIDE.still;
+      lastTurn = t.turn;
       const share = Math.min(moved / GUIDE.turned, (t.turn * way) / GUIDE.sideways);
       const tooFar = moved > 0 && Math.abs(t.turn) > GUIDE.tooFar;
       setProgress(Math.max(0, Math.min(1, share)));
-      setHint(moved < -0.16 ? "The other way" : tooFar ? "Not that far" : moved > 0.14 ? "A bit more" : "");
+      setHint(moved < -0.16 ? "The other way" : tooFar ? "Not that far" : share >= 1 ? "Hold it there" : moved > 0.14 ? "A bit more" : "");
       if (share < 1 || tooFar) { heldSince = 0; return; }
-      if (!heldSince) { heldSince = now; return; } // two frames in a row, so it isn't motion blur
-      void capture(video);
+      if (!heldSince) { heldSince = now; return; }
+      if (still || now - heldSince > GUIDE.patience) void capture(video);
     };
 
     (async () => {
@@ -252,12 +262,10 @@ export function useFaceCheck(purpose: Purpose, videoRef: RefObject<HTMLVideoElem
 }
 
 const TITLES: Record<string, string> = {
+  ...WHY_NOT,
   needs_consent: "One thing first",
   off: "Faces aren't used here",
   needs_setup: "Set up your face first",
-  needs_location: "We need your location",
-  off_site: "You're not at work yet",
-  already_in: "You're already clocked in",
   no_match: "We couldn't match your face",
   covered: "We couldn't see your whole face",
   picture: "It has to be you, in person",

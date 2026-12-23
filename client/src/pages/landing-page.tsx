@@ -1,11 +1,13 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useRef, type RefObject } from "react";
 import { Link } from "wouter";
-import { FileSpreadsheet } from "lucide-react";
+import { FileSpreadsheet, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MarketingLayout } from "@/components/layout/marketing-layout";
 import { BrandMark } from "@/components/brand/logo";
 import { Avatar, LOOKS, type AvatarLook } from "@/components/landing/avatar";
+import { Film, type FilmHandle } from "@/components/landing/film";
 import { StepClock } from "@/components/app/kit";
+import { FLAT, PRICES, headline, inWords } from "@shared/price";
 import { CHARGING, START } from "@/lib/billing";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +50,14 @@ const MORNING: { time: string; look: AvatarLook; who: string; status: string; to
     text: "Hasn't clocked in for her 09:00 shift. She's the first thing you see on your screen, so you know to give her a call.",
   },
   {
+    time: "12:30",
+    look: LOOKS.amara,
+    who: "Amara",
+    status: "On a break",
+    tone: "neutral",
+    text: "Starts her break with a tap and comes back with a look. You decide whether breaks are paid, and her hours add up either way.",
+  },
+  {
     time: "16:02",
     look: LOOKS.amara,
     who: "Amara",
@@ -73,7 +83,7 @@ const toneClass: Record<Tone, string> = {
   neutral: "border-border text-muted-foreground",
 };
 
-function Hero() {
+function Hero({ onFilm }: { onFilm: () => void }) {
   return (
     <section className="lp-sky relative overflow-hidden border-b border-border/60">
       <div className="relative z-10 mx-auto max-w-6xl px-4 pt-12 sm:px-6 lg:flex lg:min-h-[660px] lg:items-center lg:pt-0">
@@ -90,17 +100,34 @@ function Hero() {
               <Link href="/signup">{START}</Link>
             </Button>
             <Button size="lg" variant="outline" asChild className="bg-background/70 backdrop-blur">
-              <a href="#a-morning">See a morning with it</a>
+              <a href="#film" onClick={(e) => { e.preventDefault(); onFilm(); }}><Play className="fill-current" />Watch the film</a>
             </Button>
           </div>
           <p className="mt-5 text-sm text-muted-foreground">
-            {CHARGING ? "£3.50 a month for each person who clocks in, after the free month. Managers are free." : "It's free while we get going. You don't need a card."}
+            {CHARGING ? `${inWords("monthly")}, after the free month. Managers are free.` : "It's free while we get going. You don't need a card."}
           </p>
         </div>
       </div>
       <Suspense fallback={<div className="h-[100vw] max-h-[560px] lg:absolute lg:inset-0 lg:h-auto lg:max-h-none" />}>
         <TownScene className="h-[100vw] max-h-[560px] w-full lg:absolute lg:inset-0 lg:h-auto lg:max-h-none" />
       </Suspense>
+    </section>
+  );
+}
+
+function FilmSection({ film }: { film: RefObject<FilmHandle> }) {
+  return (
+    <section id="film" className="scroll-mt-16 bg-[#0E1330] px-4 py-16 text-white sm:px-6 lg:py-24 dark:bg-[#090D24]">
+      <div className="mx-auto grid max-w-6xl items-center gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,9fr)] lg:gap-14">
+        <div>
+          <h2 className="font-brand text-5xl font-extrabold leading-[0.95] sm:text-6xl">Has anyone opened up?</h2>
+          <p className="mt-5 max-w-md text-lg leading-relaxed text-white/75">
+            Five past eight, and you're on the other side of town. A minute and a half on what your team do, what you see, and what happened when we tried to cheat it.
+          </p>
+          <Link href="/demo" className="mt-6 inline-block font-semibold underline decoration-[#3DDC97] decoration-2 underline-offset-4 hover:text-[#3DDC97]">Or click around a made-up café</Link>
+        </div>
+        <Film ref={film} />
+      </div>
     </section>
   );
 }
@@ -298,13 +325,13 @@ function Pricing() {
     <section className="px-4 pb-20 sm:px-6 lg:pb-28">
       <div className="mx-auto grid max-w-6xl gap-10 border-t border-border pt-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-end">
         <div>
-          <p className="font-brand text-[clamp(5rem,14vw,9.5rem)] font-extrabold leading-[0.8] tracking-[-0.02em]">£3.50</p>
-          <p className="mt-4 text-xl font-semibold">for each person, each month</p>
+          <p className="font-brand text-[clamp(5rem,14vw,9.5rem)] font-extrabold leading-[0.8] tracking-[-0.02em]">{headline().figure}</p>
+          <p className="mt-4 text-xl font-semibold">{headline().line}</p>
         </div>
         <div className="max-w-xl text-lg leading-relaxed text-muted-foreground">
-          <p>Or £3.00 a month when you pay yearly. Managers are free, and your first month costs nothing.</p>
+          <p>Managers are free, and your first month costs nothing. Paying once a year works out cheaper: {inWords("annual")}.</p>
           <p className="mt-4">
-            You only pay for staff who can clock in. When someone leaves, stop their account and they come off your bill the same day.
+            {FLAT ? `People can come and go. The price only moves when more than ${PRICES.monthly.covers} of you clock in.` : "You only pay for staff who can clock in. When someone leaves, stop their account and they come off your bill the same day."}
           </p>
           <Link href="/pricing" className="mt-6 inline-block font-semibold text-foreground underline decoration-2 underline-offset-4 hover:text-primary">
             Work out your monthly cost
@@ -358,9 +385,16 @@ function FinalCta() {
 }
 
 export default function LandingPage() {
+  const film = useRef<FilmHandle>(null);
+  const watch = () => {
+    // Play first: phones only allow sound as part of the tap itself
+    film.current?.play();
+    document.getElementById("film")?.scrollIntoView({ block: "center" });
+  };
   return (
     <MarketingLayout>
-      <Hero />
+      <Hero onFilm={watch} />
+      <FilmSection film={film} />
       <Morning />
       <FaceCheck />
       <Payroll />

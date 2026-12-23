@@ -2,6 +2,7 @@ import { useEffect, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { hhmm } from "@/lib/format";
+import { isIPhone } from "@/lib/geo";
 import { cn } from "@/lib/utils";
 
 /** Clocking in fills the screen, day or night, so there's nothing to scroll to and nothing else to tap. */
@@ -49,6 +50,20 @@ export const Stopped = ({ title, text, children }: { title: string; text: string
     <div className="mt-7 flex flex-col gap-3">{children}</div>
   </div>
 );
+
+/** Why someone couldn't clock in, whichever way they tried. */
+export const WHY_NOT: Record<string, string> = {
+  off_site: "You're not at work yet",
+  needs_location: "We need your location",
+  vague: "Your phone isn't sure where you are",
+  already_in: "You're already clocked in",
+};
+/** The two that are nearly always a setting on the phone. */
+export const howToFix = (code: string) =>
+  !isIPhone() ? "" : code === "vague" ? " On an iPhone: Settings, Privacy & Security, Location Services, Safari Websites, then turn on Precise Location." : code === "needs_location" ? " On an iPhone: Settings, Privacy & Security, Location Services, Safari Websites, then While Using the App." : "";
+
+/** "You're in, Amara", or back from a break. */
+export const arrived = (name?: string, back?: boolean) => `${back ? "Welcome back" : "You're in"}${name ? `, ${name}` : ""}`;
 
 /** The logo's clock: its hands swing round to make the tick. */
 export function Done({ at, title, note }: { at?: string; title: string; note?: string }) {

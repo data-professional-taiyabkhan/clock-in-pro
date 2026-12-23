@@ -4,7 +4,8 @@ import { storage } from "../storage";
 import { AuditLogger } from "../lib/audit-logger";
 import { createAuthRateLimitMiddleware, recordAuthFailure } from "../lib/rate-limiter";
 import { todayKeyForOrg } from "../lib/time";
-import { checkSite, getOpenClockIn } from "../lib/clock-in";
+import { currentBreak } from "@shared/attendance";
+import { backFromBreak, checkSite, getOpenClockIn } from "../lib/clock-in";
 import { readFace, warmUpFaceCheck } from "../lib/face";
 import {
   MESSAGES, alreadyTaken, buildTemplate, checkPicture, closeSession, compare, frontCovered, getSession, isFaceTemplate, openSession,
@@ -40,7 +41,8 @@ export function registerFaceRoutes(app: Express) {
       }
 
       if (!isFaceTemplate(user.faceEmbedding)) return stop(400, "needs_setup", "Set up your face first. It takes about 20 seconds.");
-      if (await getOpenClockIn(user.id)) return stop(409, "already_in", "You're already clocked in.");
+      const open = await getOpenClockIn(user.id);
+      if (open && !currentBreak(open)) return stop(409, "already_in", "You're already clocked in.");
       const site = await checkSite(user.id, req.body?.location);
       if (!site.ok) {
         await AuditLogger.logFaceVerification(user.id, user.organizationId!, false, {
@@ -48,7 +50,7 @@ export function registerFaceRoutes(app: Express) {
           locationLatitude: site.fix?.latitude,
           locationLongitude: site.fix?.longitude,
           failureReason: site.reason,
-          metadata: { action: "in", metresAway: site.metresAway },
+          metadata: { action: "in", metresAway: site.metresAway, accuracy: site.fix?.accuracy },
         });
         return stop(site.status, site.code, site.message);
       }
@@ -87,7 +89,7 @@ export function registerFaceRoutes(app: Express) {
 }
 
 type Reply =
-  | { ok: true; next?: Step; done?: boolean; attendance?: unknown; user?: unknown }
+  | { ok: true; next?: Step; done?: boolean; attendance?: unknown; back?: boolean }
   | { ok: false; problem: Problem; message: string; restart?: boolean; canUsePin?: boolean };
 
 async function handlePicture(req: Request, session: FaceSession, step: Step): Promise<Reply> {
@@ -101,7 +103,7 @@ async function handlePicture(req: Request, session: FaceSession, step: Step): Pr
   if (process.env.NODE_ENV !== "production") {
     const { vector, parts, ...rest } = reading;
     console.log(`[face] ${session.purpose}/${step}`, problem ?? "ok", JSON.stringify(rest));
-  }
+  } else if (problem) console.log(`[face] ${session.purpose}/${step}: ${problem}`); // which tip people keep needing, and nothing about whose face
 
   if (problem === "picture") {
     closeSession(session.id);
@@ -148,9 +150,10 @@ async function finishClockIn(req: Request, session: FaceSession, no: (p: Problem
     await fail(req, session, problem === "covered" ? "Face partly covered" : "Face didn't match", { side, scores: rounded }, scores);
     return no(problem, true);
   }
-  if (await getOpenClockIn(user.id)) return no("expired", true);
+  const open = await getOpenClockIn(user.id);
+  if (open && !currentBreak(open)) return no("expired", true);
 
-  const attendance = await storage.createAttendanceRecord({
+  const attendance = open ? await backFromBreak(open) : await storage.createAttendanceRecord({
     userId: user.id,
     organizationId: user.organizationId!,
     clockInTime: new Date(),
@@ -164,9 +167,9 @@ async function finishClockIn(req: Request, session: FaceSession, no: (p: Problem
     locationLatitude: session.fix?.latitude,
     locationLongitude: session.fix?.longitude,
     deviceInfo: AuditLogger.extractDeviceInfo(req),
-    metadata: { action: "in", check: "v2", side, scores: rounded },
+    metadata: { action: open ? "back" : "in", check: "v2", side, scores: rounded },
   });
-  return { ok: true, done: true, attendance };
+  return { ok: true, done: true, attendance, back: !!open };
 }
 
 async function finishSetUp(req: Request, session: FaceSession, no: (p: Problem, restart?: boolean) => Reply): Promise<Reply> {

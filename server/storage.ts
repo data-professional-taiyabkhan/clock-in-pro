@@ -11,6 +11,7 @@ import {
   webhookEvents,
   employeeConsents,
   passwordResetTokens,
+  emailCodes,
   shiftTemplates,
   shifts,
   type ShiftTemplate,
@@ -56,7 +57,7 @@ export interface IStorage {
   getOrganizationBySlug(slug: string): Promise<Organization | undefined>;
   getAllOrganizations(): Promise<Organization[]>;
   updateOrganization(id: number, updates: Partial<Organization>): Promise<Organization>;
-  deleteOrganization(id: number): Promise<void>;
+  deleteOrganizations(ids: number[]): Promise<void>;
   getOrganizationImage(slug: string, kind: "logo" | "wallpaper"): Promise<string | null>;
 
   // User operations
@@ -187,33 +188,21 @@ export class DatabaseStorage implements IStorage {
     return org;
   }
 
-  async deleteOrganization(id: number): Promise<void> {
-    const organizationUsers = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.organizationId, id));
-
-    const userIds = organizationUsers.map((u: { id: number }) => u.id);
-
-    for (const userId of userIds) {
-      await db.delete(attendanceRecords).where(eq(attendanceRecords.userId, userId));
-      await db.delete(attendanceRecords).where(eq(attendanceRecords.manuallyApprovedBy, userId));
-      await db.delete(employeeLocations).where(eq(employeeLocations.userId, userId));
-      await db.delete(employeeLocations).where(eq(employeeLocations.assignedById, userId));
-      await db.delete(employeeInvitations).where(eq(employeeInvitations.invitedBy, userId));
-      await db.delete(employeeConsents).where(eq(employeeConsents.userId, userId));
-    }
-
-    await db.delete(attendanceRecords).where(eq(attendanceRecords.organizationId, id));
-    await db.delete(attendanceVerificationLogs).where(eq(attendanceVerificationLogs.organizationId, id));
-    await db.delete(employeeLocations).where(eq(employeeLocations.organizationId, id));
-    await db.delete(employeeInvitations).where(eq(employeeInvitations.organizationId, id));
-    await db.delete(locations).where(eq(locations.organizationId, id));
-    await db.delete(subscriptions).where(eq(subscriptions.organisationId, id));
-    await db.delete(billingCustomers).where(eq(billingCustomers.organisationId, id));
-    await db.delete(employeeConsents).where(eq(employeeConsents.organisationId, id));
-    await db.delete(users).where(eq(users.organizationId, id));
-    await db.delete(organizations).where(eq(organizations.id, id));
+  /** Whole workplaces and everything in them, all or nothing. */
+  async deleteOrganizations(ids: number[]): Promise<void> {
+    if (!ids.length) return;
+    await db.transaction(async (tx: any) => {
+      const staff = tx.select({ id: users.id }).from(users).where(inArray(users.organizationId, ids));
+      await tx.delete(passwordResetTokens).where(inArray(passwordResetTokens.userId, staff));
+      await tx.delete(emailCodes).where(inArray(emailCodes.userId, staff));
+      for (const table of [attendanceRecords, attendanceVerificationLogs, employeeLocations, employeeInvitations, shifts, shiftTemplates]) {
+        await tx.delete(table).where(inArray(table.organizationId, ids));
+      }
+      for (const table of [employeeConsents, subscriptions, billingCustomers]) await tx.delete(table).where(inArray(table.organisationId, ids));
+      await tx.delete(locations).where(inArray(locations.organizationId, ids));
+      await tx.delete(users).where(inArray(users.organizationId, ids));
+      await tx.delete(organizations).where(inArray(organizations.id, ids));
+    });
   }
 
   // ─── Users ──────────────────────────────────
@@ -547,26 +536,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getEmployeeLocations(userId: number): Promise<Location[]> {
-    const result = await db
-      .select({
-        id: locations.id,
-        name: locations.name,
-        postcode: locations.postcode,
-        address: locations.address,
-        latitude: locations.latitude,
-        longitude: locations.longitude,
-        radiusMeters: locations.radiusMeters,
-        isActive: locations.isActive,
-        createdAt: locations.createdAt,
-      })
+    return db
+      .select(getTableColumns(locations))
       .from(employeeLocations)
       .innerJoin(locations, eq(employeeLocations.locationId, locations.id))
-      .where(and(
-        eq(employeeLocations.userId, userId),
-        eq(locations.isActive, true)
-      ));
-
-    return result;
+      .where(and(eq(employeeLocations.userId, userId), eq(locations.isActive, true)));
   }
 
   // ─── Verification Logs ──────────────────────

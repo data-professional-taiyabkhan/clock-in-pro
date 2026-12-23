@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 const LINKS = [
   { href: "/#a-morning", label: "How it works" },
+  { href: "/demo", label: "Demo" },
   { href: "/pricing", label: "Pricing" },
   { href: "/security", label: "Security" },
 ];
@@ -64,6 +65,8 @@ export function MarketingFooter() {
           </div>
           <nav aria-label="Footer" className="grid grid-cols-2 gap-x-14 gap-y-3 text-[15px] sm:grid-cols-3 [&_a:hover]:text-foreground [&_a]:text-muted-foreground">
             <Link href="/#a-morning">How it works</Link>
+            <Link href="/film">The film</Link>
+            <Link href="/demo">Demo</Link>
             <Link href="/pricing">Pricing</Link>
             <Link href="/security">Security</Link>
             <Link href="/privacy">Privacy</Link>

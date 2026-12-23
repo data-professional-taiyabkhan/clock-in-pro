@@ -3,6 +3,7 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "../db";
+import { clearDemos } from "../lib/demo";
 
 export const KEEP = {
   /** Each try at clocking in: where, when, which phone, and whether it worked. */
@@ -41,7 +42,8 @@ export async function tidyUp() {
     await db.execute(sql`update employee_consents set revoked_at = now() where user_id = ${id} and consent_type = 'face_biometric' and revoked_at is null`);
   }
 
-  if (checks || codes || links || faces.rows.length) console.log(`[tidy-up] deleted ${checks} old checks, ${codes} codes, ${links} links, ${faces.rows.length} faces`);
+  const demos = await clearDemos();
+  if (checks || codes || links || faces.rows.length || demos) console.log(`[tidy-up] deleted ${checks} old checks, ${codes} codes, ${links} links, ${faces.rows.length} faces, ${demos} demos`);
   return { checks, codes, links, faces: faces.rows.length };
 }
 

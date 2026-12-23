@@ -7,6 +7,7 @@ import {
   integer,
   boolean,
   json,
+  jsonb,
   real,
   index,
   uniqueIndex,
@@ -14,6 +15,7 @@ import {
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { BREAK_RULES, type Break, type BreakRule } from "./attendance";
 import { isEasyPin } from "./pin";
 
 // ──────────────────────────────────────────────
@@ -23,6 +25,8 @@ export const organizations = pgTable("organizations", {
   id: serial("id").primaryKey(),
   name: varchar("name").notNull(),
   slug: varchar("slug").unique(), // URL-friendly identifier for login
+  /** customer: a business that uses it. own: ours, which pays with pretend cards. demo: a made-up café someone is trying out, gone in a day. */
+  kind: varchar("kind").$type<"customer" | "own" | "demo">().notNull().default("customer"),
   domain: varchar("domain").unique(), // Optional custom domain
   industry: varchar("industry"),
   size: varchar("size"),
@@ -48,6 +52,7 @@ export const organizations = pgTable("organizations", {
   timezone: varchar("timezone").default("Europe/London"),
   /** The workplace decides whether faces are used at all. Each person still chooses for themselves. */
   faceCheck: boolean("face_check").notNull().default(true),
+  breakRule: varchar("break_rule").$type<BreakRule>().notNull().default("unpaid"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -74,6 +79,7 @@ export const organizationSettingsSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   latenessGraceMinutes: z.number().int().min(0).max(240).optional(),
   faceCheck: z.boolean().optional(),
+  breakRule: z.enum(BREAK_RULES).optional(),
   timezone: z
     .string()
     .refine((tz) => {
@@ -140,6 +146,7 @@ export const attendanceRecords = pgTable("attendance_records", {
   checkInMethod: varchar("check_in_method").default("face"), // face, manual, pin
   manuallyApprovedBy: integer("manually_approved_by").references(() => users.id),
   notes: text("notes"),
+  breaks: jsonb("breaks").$type<Break[]>().notNull().default([]),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (t) => ({
@@ -593,11 +600,11 @@ export const resendEmailCodeSchema = z.object({
 // ══════════════════════════════════════════════
 
 export type Organization = typeof organizations.$inferSelect;
-export type InsertOrganization = z.infer<typeof insertOrganizationSchema>;
+export type InsertOrganization = Omit<typeof organizations.$inferInsert, "id" | "createdAt" | "updatedAt" | "employeeCount">;
 export type User = typeof users.$inferSelect;
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type AttendanceRecord = typeof attendanceRecords.$inferSelect;
-export type InsertAttendanceRecord = z.infer<typeof insertAttendanceRecordSchema>;
+export type InsertAttendanceRecord = Omit<typeof attendanceRecords.$inferInsert, "id" | "createdAt" | "updatedAt">;
 export type Location = typeof locations.$inferSelect;
 export type InsertLocation = z.infer<typeof insertLocationSchema>;
 export type EmployeeInvitation = typeof employeeInvitations.$inferSelect;

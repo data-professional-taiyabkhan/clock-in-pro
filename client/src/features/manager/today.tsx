@@ -22,7 +22,22 @@ import { colourOf } from "@/lib/colour";
 import type { Org } from "@/lib/session";
 import { Shopfront } from "@/components/app/shopfront";
 
-interface Line { person: RotaPerson; date: string; cell: Cell; shift: Shift | null; spells: { from: number; to: number | null }[] }
+/** A stretch of the day at work, or on a break. to = null while it's still going. */
+interface Spell { from: number; to: number | null; rest?: boolean }
+interface Line { person: RotaPerson; date: string; cell: Cell; shift: Shift | null; spells: Spell[] }
+
+const time = (t: string) => new Date(t).getTime();
+/** A clock-in cut up by its breaks. */
+function spellsOf(r: ClockIn): Spell[] {
+  const spells: Spell[] = [];
+  let from = time(r.clockInTime);
+  for (const b of r.breaks) {
+    spells.push({ from, to: time(b.from) }, { from: time(b.from), to: b.to ? time(b.to) : null, rest: true });
+    if (!b.to) return spells;
+    from = time(b.to);
+  }
+  return [...spells, { from, to: r.clockOutTime ? time(r.clockOutTime) : null }];
+}
 
 export function TodayPage({ org }: { org: Org }) {
   const now = useNow();
@@ -47,7 +62,7 @@ export function TodayPage({ org }: { org: Org }) {
         const planned = onRota(cell);
         // Last night's shift stays up until it's over and they've gone
         if (date === yesterday && !cell.evaluation?.onShiftNow && !(planned?.overnight && new Date(planned.endsAt).getTime() > now)) continue;
-        const spells = (records ?? []).filter((r) => r.userId === person.id && r.date === date).map((r) => ({ from: new Date(r.clockInTime).getTime(), to: r.clockOutTime ? new Date(r.clockOutTime).getTime() : null }));
+        const spells = (records ?? []).filter((r) => r.userId === person.id && r.date === date).flatMap(spellsOf);
         found.push({ person, date, cell, shift: planned, spells });
       }
     }
@@ -104,6 +119,7 @@ export function TodayPage({ org }: { org: Org }) {
 
 const is = (l: Line, status: string) => l.cell.evaluation?.status === status;
 const inNow = (l: Line) => !!l.cell.evaluation?.onShiftNow;
+const resting = (l: Line) => !!l.cell.evaluation?.onBreakSince;
 
 /** What a manager would say if you asked them how it's going. */
 function headline(lines: Line[]) {
@@ -123,6 +139,7 @@ function summary(lines: Line[]) {
   const planned = lines.filter((l) => l.shift).length;
   const bits = [
     [lines.filter(inNow).length, "in now"],
+    [lines.filter(resting).length, "on a break"],
     [lines.filter((l) => is(l, "late")).length, "came in late"],
     [lines.filter((l) => is(l, "upcoming")).length, "still to come"],
   ].filter(([n]) => n).map(([n, what]) => `${n} ${what}`);
@@ -138,6 +155,7 @@ function statusOf(l: Line, now: number): { tone: Tone; text: string; more?: stri
     return now > new Date(l.shift!.endsAt).getTime() ? { tone: "missing", text: "Didn't come in" } : { tone: "missing", text: "Not here", more: `Due ${howLong(late)} ago` };
   }
   const lateBy = e.lateMinutes > 0 ? `${howLong(e.lateMinutes)} late` : "";
+  if (e.onBreakSince) return { tone: "waiting", text: "On a break", more: `Since ${hhmm(e.onBreakSince)}` };
   if (e.onShiftNow) return { tone: lateBy ? "late" : "good", text: lateBy || "In", more: `Since ${hhmm(e.clockInAt!)}${l.shift ? "" : ", not on the rota"}` };
   return { tone: lateBy ? "late" : "quiet", text: lateBy || "Finished", more: `Worked ${howLong(e.workedMinutes)}` };
 }
@@ -195,7 +213,7 @@ function Timeline({ lines, now, onOpen }: { lines: Line[]; now: number; onOpen: 
                   {ticks.map((t) => <span key={t} className="absolute inset-y-[-0.9rem] w-px bg-border/70 max-lg:inset-y-0" style={{ left: at(t) }} />)}
                   {start && end && <span className="absolute inset-y-1 rounded-lg border-2 border-input bg-card" style={{ left: at(start), width: wide(start, end) }} />}
                   {gapTo && start && gapTo > start && <span className="absolute inset-y-1 rounded-l-lg" style={{ left: at(start), width: wide(start, gapTo), backgroundImage: `repeating-linear-gradient(-45deg, hsl(var(--${is(l, "late") ? "lp-late" : "destructive"}) / 0.85) 0 3px, transparent 3px 8px)` }} />}
-                  {l.spells.map((sp) => <span key={sp.from} className={cn("absolute inset-y-1 rounded-lg", sp.to ? "bg-[#3DDC97]/45" : "rounded-r-none bg-[#3DDC97]")} style={{ left: at(sp.from), width: `max(6px, ${wide(sp.from, sp.to ?? now)})` }} />)}
+                  {l.spells.map((sp) => <span key={sp.from} className={cn("absolute", sp.rest ? "inset-y-[0.95rem] bg-info/60" : cn("inset-y-1 rounded-lg", sp.to && !inNow(l) ? "bg-[#3DDC97]/45" : "bg-[#3DDC97]", !sp.to && "rounded-r-none"))} style={{ left: at(sp.from), width: `max(6px, ${wide(sp.from, sp.to ?? now)})` }} />)}
                   {showNow && <span className="absolute inset-y-[-0.9rem] w-0.5 -translate-x-1/2 bg-foreground max-lg:inset-y-0" style={{ left: at(now) }} />}
                 </span>
               </button>

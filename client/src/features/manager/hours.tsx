@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { ChevronDown, Download } from "lucide-react";
 import { needsCheck, plainNote } from "@shared/attendance";
-import { minutesOf, totalMinutes, type ClockIn } from "@/lib/attendance";
+import { minutesOf, totalMinutes, unpaidMinutes, type ClockIn } from "@/lib/attendance";
 import { addDays, daysBetween, endOfMonth, startOfMonth, startOfWeek } from "@/lib/dates";
 import { count, dateKeyOf, dayNumber, hhmm, howLong, longDay, payHours, shortDay, span } from "@/lib/format";
 import { fullName, type SafeUser } from "@/lib/types";
@@ -62,19 +62,20 @@ export function HoursPage() {
   const file = (what: string) => `${what}_${from}_to_${to}.csv`;
   const totals = () =>
     downloadCsv(file("hours"), [
-      ["First name", "Last name", "Email", "From", "To", "Days worked", "Hours", "Hours and minutes", "Times late"],
-      ...rows.filter((r) => r.records.length).map((r) => [r.person.firstName, r.person.lastName, r.person.email, from, to, r.days, payHours(r.minutes), howLong(r.minutes), r.late]),
+      ["First name", "Last name", "Email", "From", "To", "Days worked", "Hours", "Hours and minutes", "Unpaid breaks", "Times late"],
+      ...rows.filter((r) => r.records.length).map((r) => [r.person.firstName, r.person.lastName, r.person.email, from, to, r.days, payHours(r.minutes), howLong(r.minutes), payHours(r.records.reduce((sum, c) => sum + unpaidMinutes(c), 0)), r.late]),
     ]);
   const every = () =>
     downloadCsv(file("clock-ins"), [
-      ["First name", "Last name", "Email", "Date", "Day", "Shift start", "Shift finish", "Clocked in", "Clocked out", "Hours", "Minutes late", "Minutes left early", "Site", "How", "Note"],
+      ["First name", "Last name", "Email", "Date", "Day", "Shift start", "Shift finish", "Clocked in", "Clocked out", "Breaks", "Unpaid break minutes", "Hours", "Minutes late", "Minutes left early", "Site", "How", "Note"],
       ...rows.flatMap((r) =>
         r.records.map((c, i, all) => {
           const first = all.findIndex((x) => x.date === c.date) === i;
           return [
             r.person.firstName, r.person.lastName, r.person.email, c.date, longDay(c.date),
             c.schedule?.scheduledStart ? hhmm(c.schedule.scheduledStart) : "", c.schedule?.scheduledEnd ? hhmm(c.schedule.scheduledEnd) : "",
-            hhmm(c.clockInTime), c.clockOutTime ? hhmm(c.clockOutTime) : "", c.clockOutTime ? payHours(minutesOf(c)) : "",
+            hhmm(c.clockInTime), c.clockOutTime ? hhmm(c.clockOutTime) : "",
+            c.breaks.map((b) => `${hhmm(b.from)} to ${b.to ? hhmm(b.to) : "now"}${b.paid ? " (paid)" : ""}`).join(", "), unpaidMinutes(c), c.clockOutTime ? payHours(minutesOf(c)) : "",
             first ? c.schedule?.lateMinutes || 0 : 0, c.clockOutTime ? c.schedule?.leftEarlyMinutes || 0 : 0,
             sites?.find((s) => s.id === c.locationId)?.name ?? "", { face: "Face", pin: "PIN", manual: "Added by a manager" }[c.checkInMethod ?? ""] ?? "", plainNote(c.notes),
           ];
@@ -94,10 +95,10 @@ export function HoursPage() {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-72 rounded-2xl p-2">
             <DropdownMenuItem onSelect={totals} className="flex-col items-start gap-0.5 rounded-xl px-3 py-2.5 text-base">
-              <span className="font-semibold">Totals for payroll</span><span className="text-sm text-muted-foreground">One line for each person</span>
+              <span className="font-semibold">Totals for payroll</span><span className="text-sm text-muted-foreground">One line for each person, unpaid breaks taken off</span>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={every} className="flex-col items-start gap-0.5 rounded-xl px-3 py-2.5 text-base">
-              <span className="font-semibold">Every clock-in</span><span className="text-sm text-muted-foreground">Times, lateness, site and notes</span>
+              <span className="font-semibold">Every clock-in</span><span className="text-sm text-muted-foreground">Times, breaks, lateness, site and notes</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

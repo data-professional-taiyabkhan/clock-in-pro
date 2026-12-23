@@ -18,6 +18,7 @@ export async function requireActiveSubscription(req: Request, res: Response, nex
     "/api/org/",
     "/api/password/",
     "/api/setup/", // the set-up link new staff open
+    "/api/demo", // look round without an account
     "/api/health",
   ];
   if (exemptPrefixes.some((p) => req.originalUrl.startsWith(p))) return next();

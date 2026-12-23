@@ -47,7 +47,7 @@ export function serveSite(app: Express, root: string) {
   }
 
   // Names under /assets contain a fingerprint of the content, so a file can be kept for good
-  const keepFor = (url: string) => (url.startsWith("/assets/") ? "public, max-age=31536000, immutable" : url.endsWith(".html") ? "no-cache" : "public, max-age=3600");
+  const keepFor = (url: string) => (url.startsWith("/assets/") ? "public, max-age=31536000, immutable" : url.startsWith("/video/") ? "public, max-age=2592000" : url.endsWith(".html") ? "no-cache" : "public, max-age=3600");
   const send = (req: express.Request, res: express.Response, url: string): boolean => {
     const file = path.join(root, path.normalize(url));
     const copies = file.startsWith(root + path.sep) ? ready.get(file) : undefined;
@@ -73,7 +73,7 @@ export function serveSite(app: Express, root: string) {
   app.use("/assets", (_req, res) => { res.status(404).end(); });
   app.use((req, res) => {
     // The same app, with a different preview when the link is shared (see esbuild.config.js)
-    const page = /^\/(setup|org)\//.test(req.path) ? "/staff.html" : "/index.html";
+    const page = /^\/(setup|org)\//.test(req.path) ? "/staff.html" : req.path === "/film" ? "/film.html" : "/index.html";
     if (!send(req, res, page)) res.set("Cache-Control", "no-cache").sendFile(path.join(root, page));
   });
 }

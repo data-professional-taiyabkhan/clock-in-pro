@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Delete } from "lucide-react";
+import { DEMO } from "@shared/demo";
 import { isEasyPin } from "@shared/pin";
 import { ApiError, apiRequest } from "@/lib/queryClient";
 import { getUserLocation } from "@/lib/geo";
+import { useOrg } from "@/lib/session";
 import { cleanError } from "@/lib/types";
+import { cameInAt } from "@/lib/attendance";
 import { cn } from "@/lib/utils";
-import { BigButton, ClockScreen, Done, Stopped } from "./clock-screen";
+import { BigButton, ClockScreen, Done, Stopped, WHY_NOT, arrived, howToFix } from "./clock-screen";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back"];
 
@@ -58,41 +61,49 @@ function Pad({ title, text, error, value, onChange, action, busy, onSubmit }: { 
   );
 }
 
-const TITLES: Record<string, string> = {
-  off_site: "You're not at work yet",
-  needs_location: "We need your location",
-  already_in: "You're already clocked in",
-  no_pin: "You haven't set a PIN yet",
-};
+const TITLES: Record<string, string> = { ...WHY_NOT, no_pin: "You haven't set a PIN yet" };
 
-/** Clock in with a PIN. */
-export function PinClockIn({ firstName, doneNote, onDone, onClose }: { firstName?: string; doneNote?: string; onDone: () => void; onClose: () => void }) {
+interface PinClockInProps {
+  firstName?: string;
+  doneNote?: string;
+  /** They're on a break, so this brings them back. */
+  back?: boolean;
+  /** The server has said yes. The tick is still on screen. */
+  onSaved?: () => void;
+  onDone: () => void;
+  onClose: () => void;
+}
+
+/** Clock in, or come back from a break, with a PIN. */
+export function PinClockIn({ firstName, doneNote, back, onSaved, onDone, onClose }: PinClockInProps) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState<{ code: string; text: string } | null>(null);
-  const [at, setAt] = useState("");
+  const [done, setDone] = useState<{ at: string; back: boolean } | null>(null);
+  const { data: org } = useOrg();
   // Ask the phone where it is while they type, so there's no wait afterwards
   const where = useRef<ReturnType<typeof getUserLocation>>();
   useEffect(() => { where.current = getUserLocation(); }, []);
 
   useEffect(() => {
-    if (!at) return;
+    if (!done) return;
+    onSaved?.();
     const t = setTimeout(onDone, 2600);
     return () => clearTimeout(t);
-  }, [at, onDone]);
+  }, [done, onDone, onSaved]);
 
   const submit = async () => {
     setBusy(true);
     setError("");
     try {
-      const { attendance } = await apiRequest("/api/clock-in/pin", { method: "POST", body: { pin, location: await where.current } });
+      const reply = await apiRequest("/api/clock-in/pin", { method: "POST", body: { pin, location: await where.current } });
       navigator.vibrate?.([30, 60, 30]);
-      setAt(attendance.clockInTime);
+      setDone({ at: cameInAt(reply.attendance), back: reply.back });
     } catch (e) {
       const code = e instanceof ApiError ? e.data?.code : undefined;
       setPin("");
-      if (code && TITLES[code]) setStopped({ code, text: cleanError(e) });
+      if (code && TITLES[code]) setStopped({ code, text: cleanError(e) + howToFix(code) });
       else setError(e instanceof ApiError ? (e.status === 429 ? "Too many wrong tries. Wait 10 minutes, then try again." : cleanError(e)) : "No connection. Check your signal and try again.");
     } finally {
       setBusy(false);
@@ -101,15 +112,15 @@ export function PinClockIn({ firstName, doneNote, onDone, onClose }: { firstName
 
   return (
     <ClockScreen label="Clock in with your PIN" onClose={onClose}>
-      {at ? (
-        <Done at={at} title={`You're in${firstName ? `, ${firstName}` : ""}`} note={doneNote} />
+      {done ? (
+        <Done at={done.at} title={arrived(firstName, done.back)} note={doneNote} />
       ) : stopped ? (
         <Stopped title={TITLES[stopped.code]} text={stopped.text}>
           {stopped.code === "already_in" ? <BigButton onClick={onDone}>OK</BigButton> : stopped.code !== "no_pin" && <BigButton onClick={() => { where.current = getUserLocation(); setStopped(null); }}>Try again</BigButton>}
           <BigButton quiet onClick={onClose}>Close</BigButton>
         </Stopped>
       ) : (
-        <Pad title="Your PIN" text="Type it to clock in" error={error} value={pin} onChange={(v) => { setPin(v); if (v) setError(""); }} action="Clock in" busy={busy} onSubmit={submit} />
+        <Pad title="Your PIN" text={org?.demo ? `In the demo it's ${DEMO.pin}. Your own team would just look at the camera.` : back ? "Type it to end your break" : "Type it to clock in"} error={error} value={pin} onChange={(v) => { setPin(v); if (v) setError(""); }} action={back ? "I'm back" : "Clock in"} busy={busy} onSubmit={submit} />
       )}
     </ClockScreen>
   );

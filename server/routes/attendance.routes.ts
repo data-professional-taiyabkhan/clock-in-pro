@@ -2,11 +2,11 @@ import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import type { AttendanceRecord } from "@shared/schema";
 import { dateKey, timeHHMM } from "@shared/schema";
-import { MAX_SHIFT_HOURS, plainNote } from "@shared/attendance";
+import { MAX_SHIFT_HOURS, currentBreak, endBreaks, plainNote, type Break } from "@shared/attendance";
 import { comparePasswords, requireAdmin, requireAuth } from "../auth";
 import { storage } from "../storage";
 import { AuditLogger } from "../lib/audit-logger";
-import { checkSite, getOpenClockIn, whereabouts } from "../lib/clock-in";
+import { backFromBreak, checkSite, getOpenClockIn, whereabouts } from "../lib/clock-in";
 import { createAuthRateLimitMiddleware, recordAuthFailure } from "../lib/rate-limiter";
 import { annotateRecords, shiftInstants } from "../lib/scheduling";
 import { DEFAULT_TZ, addDays, localDateKey, localTimeHHMM, todayKeyForOrg } from "../lib/time";
@@ -18,6 +18,8 @@ const correction = z.object({
   start: timeHHMM,
   end: timeHHMM.nullable(),
   note: z.string().trim().max(200).optional(),
+  /** Every break on the card afterwards. Left out = no change. */
+  breaks: z.array(z.object({ start: timeHHMM, end: timeHHMM.nullable(), paid: z.boolean() })).max(12).optional(),
 });
 
 const problem = (res: Response, error: unknown, message: string) => {
@@ -57,6 +59,25 @@ async function readTimes(userId: number, body: z.infer<typeof correction>, tz: s
     throw refuse(`That overlaps with ${hhmm(clash.clockInTime)} to ${hhmm(clash.clockOutTime)}, which is already on their time card`);
   }
   return { clockInTime: clockIn, clockOutTime: clockOut };
+}
+
+/** The breaks as real moments, in order, refusing any that don't fit inside the shift. */
+function readBreaks(body: z.infer<typeof correction>, times: { clockInTime: Date; clockOutTime: Date | null }, already: Break[], tz: string): Break[] {
+  const from = times.clockInTime.getTime();
+  const to = times.clockOutTime?.getTime() ?? Date.now();
+  const breaks = !body.breaks ? already : body.breaks.map((b) => {
+    let { startsAt, endsAt } = shiftInstants(body.date, b.start, b.end ?? b.start, tz);
+    // On a night shift, 01:00 is the next day
+    if (startsAt.getTime() < from) [startsAt, endsAt] = [startsAt, endsAt].map((d) => new Date(d.getTime() + DAY));
+    return { from: startsAt.toISOString(), to: b.end ? endsAt.toISOString() : null, paid: b.paid };
+  });
+  const sorted = [...breaks].sort((a, b) => a.from.localeCompare(b.from));
+  const end = (b: Break) => (b.to ? Date.parse(b.to) : to);
+  if (sorted.some((b) => Date.parse(b.from) < from || end(b) > to || (!b.to && times.clockOutTime))) {
+    throw refuse(body.breaks ? "A break has to be between when they started and when they finished" : "There's a break outside those times. Change the break as well.");
+  }
+  if (sorted.some((b, i) => i > 0 && Date.parse(b.from) < end(sorted[i - 1]))) throw refuse("Two of those breaks overlap");
+  return sorted;
 }
 
 /** A note someone typed, finished off so the next sentence can follow it. */
@@ -123,14 +144,15 @@ export function registerAttendanceRoutes(app: Express) {
         await recordAuthFailure(req);
         return res.status(400).json({ code: "wrong_pin", message: "That's not your PIN. Try again." });
       }
-      if (await getOpenClockIn(user.id)) return res.status(409).json({ code: "already_in", message: "You're already clocked in" });
+      const open = await getOpenClockIn(user.id);
+      if (open && !currentBreak(open)) return res.status(409).json({ code: "already_in", message: "You're already clocked in" });
       const site = await checkSite(user.id, req.body?.location);
       if (!site.ok) {
-        await log(false, { failureReason: site.reason, metadata: { metresAway: site.metresAway } }, site.fix);
+        await log(false, { failureReason: site.reason, metadata: { metresAway: site.metresAway, accuracy: site.fix?.accuracy } }, site.fix);
         return res.status(site.status).json({ code: site.code, message: site.message });
       }
       await storage.markPinUsed(user.id);
-      const attendance = await storage.createAttendanceRecord({
+      const attendance = open ? await backFromBreak(open) : await storage.createAttendanceRecord({
         userId: user.id,
         organizationId: user.organizationId!,
         clockInTime: new Date(),
@@ -138,10 +160,24 @@ export function registerAttendanceRoutes(app: Express) {
         locationId: site.site?.id ?? null,
         checkInMethod: "pin",
       });
-      await log(true, {}, site.fix);
-      res.json({ attendance });
+      await log(true, open ? { metadata: { action: "back" } } : {}, site.fix);
+      res.json({ attendance, back: !!open });
     } catch (error) {
       problem(res, error, "Couldn't clock you in");
+    }
+  });
+
+  // ── Start a break. One tap: only coming back needs the check, because that's the part worth faking. ──
+  app.post("/api/break/start", requireAuth, async (req, res) => {
+    try {
+      const open = await getOpenClockIn(req.user!.id);
+      if (!open) return res.status(400).json({ code: "not_in", message: "You're not clocked in" });
+      if (currentBreak(open)) return res.status(409).json({ code: "on_break", message: "You're already on a break" });
+      const rule = (await storage.getOrganization(req.user!.organizationId!))?.breakRule ?? "unpaid";
+      if (rule === "off") return res.status(403).json({ code: "off", message: "Your workplace doesn't record breaks" });
+      res.json(await storage.updateAttendanceRecord(open.id, { breaks: [...open.breaks, { from: new Date().toISOString(), to: null, paid: rule === "paid" }] }));
+    } catch (error) {
+      problem(res, error, "Couldn't start your break");
     }
   });
 
@@ -151,7 +187,8 @@ export function registerAttendanceRoutes(app: Express) {
       const open = await getOpenClockIn(req.user!.id);
       if (!open) return res.status(400).json({ code: "not_in", message: "You're not clocked in" });
       const note = await whereabouts(req.user!.id, req.body?.location);
-      const updated = await storage.updateAttendanceRecord(open.id, { clockOutTime: new Date(), ...(note ? { notes: note } : {}) });
+      const now = new Date();
+      const updated = await storage.updateAttendanceRecord(open.id, { clockOutTime: now, breaks: endBreaks(open.breaks, now), ...(note ? { notes: note } : {}) });
       res.json(updated);
     } catch (error) {
       problem(res, error, "Couldn't clock you out");
@@ -171,6 +208,7 @@ export function registerAttendanceRoutes(app: Express) {
         organizationId: req.user!.organizationId!,
         date: localDateKey(times.clockInTime, tz),
         ...times,
+        breaks: readBreaks(body, times, [], tz),
         checkInMethod: "manual",
         manuallyApprovedBy: req.user!.id,
         notes: [`Added by ${byLine(req, tz)}.`, sentence(body.note)].filter(Boolean).join(" "),
@@ -195,9 +233,11 @@ export function registerAttendanceRoutes(app: Express) {
       const tz = await orgTz(req);
       const times = await readTimes(record.userId, body, tz, record.id);
       const hhmm = (d: Date | string | null) => (d ? localTimeHHMM(new Date(d), tz) : "no finish time");
-      const was = `${hhmm(record.clockInTime)} to ${hhmm(record.clockOutTime)}`;
+      const rests = record.breaks.map((b) => `from ${hhmm(b.from)} to ${b.to ? hhmm(b.to) : "now"}`).join(" and ");
+      const was = `${hhmm(record.clockInTime)} to ${hhmm(record.clockOutTime)}${rests && `, with ${record.breaks.length === 1 ? "a break" : "breaks"} ${rests}`}`;
       const updated = await storage.updateAttendanceRecord(record.id, {
         ...times,
+        breaks: readBreaks(body, times, record.breaks, tz),
         date: localDateKey(times.clockInTime, tz),
         manuallyApprovedBy: req.user!.id,
         // Everything that's happened to it stays on the card, not just the last change

@@ -2,20 +2,22 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Link } from "wouter";
 import { useMutation } from "@tanstack/react-query";
 import { Check } from "lucide-react";
+import type { BreakRule } from "@shared/attendance";
 import { apiRequest } from "@/lib/queryClient";
 import { refresh, signOut, type Org } from "@/lib/session";
 import { cleanError, fullName, type SafeUser } from "@/lib/types";
-import { PRICE, useBilling, useCheckout, usePortal, type Plan } from "@/lib/billing";
+import { billLines, headline, pounds, type Plan } from "@shared/price";
+import { useBilling, useCheckout, usePortal } from "@/lib/billing";
 import { colourOf, isHex, typeOn } from "@/lib/colour";
 import { fileToResizedDataUrl } from "@/lib/image";
-import { count, dateKeyOf, fullDate, pounds } from "@/lib/format";
+import { count, dateKeyOf, fullDate } from "@/lib/format";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PasswordRow, Row, ThemeRow } from "@/components/app/account";
-import { Field, PageHead, Pick, SectionTitle } from "@/components/app/kit";
+import { Field, PageHead, Pick, SectionTitle, Notice } from "@/components/app/kit";
 import { ShareLink } from "@/components/app/share-link";
 import { Shopfront } from "@/components/app/shopfront";
 import { Trouble } from "@/components/app/street";
@@ -57,9 +59,10 @@ function Business({ org }: { org: Org }) {
   const [name, setName] = useState(org.name);
   const [grace, setGrace] = useState(String(org.latenessGraceMinutes));
   const [zone, setZone] = useState(org.timezone);
-  const changed = name.trim() !== org.name || Number(grace) !== org.latenessGraceMinutes || zone !== org.timezone;
+  const [breaks, setBreaks] = useState<BreakRule>(org.breakRule);
+  const changed = name.trim() !== org.name || Number(grace) !== org.latenessGraceMinutes || zone !== org.timezone || breaks !== org.breakRule;
   const save = useMutation({
-    mutationFn: () => apiRequest("/api/organization/settings", { method: "PUT", body: { name: name.trim(), latenessGraceMinutes: Number(grace), timezone: zone } }),
+    mutationFn: () => apiRequest("/api/organization/settings", { method: "PUT", body: { name: name.trim(), latenessGraceMinutes: Number(grace), timezone: zone, breakRule: breaks } }),
     onSuccess: () => { refresh("/api/organization", "/api/rota", "/api/attendance/all"); toast({ title: "Saved" }); },
   });
   const zones = Array.from(new Set([org.timezone, "Europe/London", "Europe/Dublin", "Europe/Jersey", "Europe/Guernsey", "Europe/Isle_of_Man", "Europe/Gibraltar"]));
@@ -70,6 +73,15 @@ function Business({ org }: { org: Org }) {
         {(id) => (
           <Pick id={id} value={grace} onChange={(e) => setGrace(e.target.value)}>
             {Array.from(new Set([0, 3, 5, 10, 15, 20, 30, org.latenessGraceMinutes])).sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m === 0 ? "Straight away" : `More than ${count(m, "minute")} after the start`}</option>)}
+          </Pick>
+        )}
+      </Field>
+      <Field label="Breaks" hint="Staff start a break with one tap, and come back the same way they clock in. A change here counts from the next break.">
+        {(id) => (
+          <Pick id={id} value={breaks} onChange={(e) => setBreaks(e.target.value as BreakRule)}>
+            <option value="unpaid">Not paid: the time comes off their hours</option>
+            <option value="paid">Paid: their hours keep counting</option>
+            <option value="off">We don't record breaks</option>
           </Pick>
         )}
       </Field>
@@ -197,11 +209,41 @@ const Picture = ({ title, hint, value, onPick, onClear, busy }: { title: string;
   </div>
 );
 
+/** The card Stripe gives everyone to try things out with. */
+const PretendCard = () => (
+  <dl className="mt-5 grid max-w-xl grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1.5 rounded-2xl bg-secondary px-5 py-4 text-base [&>dt]:text-muted-foreground [&>dd]:font-semibold [&>dd]:tabular-nums">
+    <dt>Card number</dt><dd>4242 4242 4242 4242</dd>
+    <dt>Expiry</dt><dd>Any date that's still to come</dd>
+    <dt>Security code</dt><dd>Any three digits</dd>
+  </dl>
+);
+
 function Billing() {
   const { data: b } = useBilling();
   const checkout = useCheckout();
   const portal = usePortal();
   if (!b) return <Skeleton className="mt-6 h-48 w-full" />;
+  const choices = (
+    <div className="mt-5 grid max-w-xl gap-3 sm:grid-cols-2">
+      {(["monthly", "annual"] as const).map((p) => (
+        <button key={p} type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ priceType: p })} className="rounded-2xl border-2 border-border bg-card p-4 text-left hover:border-foreground disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="block text-base font-semibold">{p === "monthly" ? "Add a card, pay monthly" : "Add a card, pay yearly"}</span>
+          <span className="mt-1.5 block font-brand text-3xl font-extrabold leading-none">{headline(p).figure}</span>
+          <span className="mt-1 block text-[15px] text-muted-foreground">{headline(p).line}</span>
+        </button>
+      ))}
+    </div>
+  );
+  if (b.practice && b.reason === "free") {
+    return (
+      <div className="pt-6">
+        <p className="font-brand text-[2.4rem] font-extrabold leading-[1.02]">Practise paying</p>
+        <p className="mt-2 max-w-xl text-[17px] leading-relaxed text-muted-foreground">This is our own workplace, so it's never charged and never stops. You can still do what a customer does: open the card page, pay, look at the invoice and cancel. It's Stripe's practice copy, so no money moves.</p>
+        <PretendCard />
+        {choices}
+      </div>
+    );
+  }
   if (b.reason === "free") {
     return (
       <div className="pt-6">
@@ -214,10 +256,10 @@ function Billing() {
 
   const plan: Plan = b.plan ?? "monthly";
   const yearly = plan === "annual";
-  const amount = pounds(PRICE[plan] * b.activeEmployees * (yearly ? 12 : 1));
+  const amount = pounds(b.bill, true);
   const on = (iso: string | null) => (iso ? fullDate(dateKeyOf(iso)) : "");
   const trial = b.reason === "trial_no_card" || b.reason === "trial_with_card";
-  const headline =
+  const title =
     b.reason === "payment_failed" ? "Your last payment didn't go through"
       : trial ? (b.trialDaysRemaining <= 1 ? "Your free month ends today" : `${b.trialDaysRemaining} days left of your free month`)
       : b.cancelAtPeriodEnd ? `Finishes on ${on(b.currentPeriodEnd)}`
@@ -227,26 +269,19 @@ function Billing() {
       : b.reason === "trial_no_card" ? `Add a card before ${on(b.trialEndsAt)} and nothing stops. You won't be charged until then.`
       : b.cancelAtPeriodEnd ? "You've cancelled, so you won't be charged again. Your team can clock in until then."
       : b.reason === "trial_with_card" ? `Your card is saved. The first payment is on ${on(b.trialEndsAt)}: ${amount} for ${count(b.activeEmployees, "person", "people")} at today's numbers.`
-      : `For ${count(b.activeEmployees, "person", "people")} at ${pounds(PRICE[plan])} a month each${yearly ? ", paid once a year" : ""}.`;
+      : `${billLines(plan, b.activeEmployees).map(([what]) => what).join(" and ")}, ${yearly ? "once a year" : "every month"}.`;
 
   return (
     <div className="pt-6">
-      <p className="font-brand text-[2.4rem] font-extrabold leading-[1.02]">{headline}</p>
+      {b.practice && <Notice className="mb-5">This is practice. No money moves, and your team can always clock in.</Notice>}
+      <p className="font-brand text-[2.4rem] font-extrabold leading-[1.02]">{title}</p>
       <p className="mt-2 max-w-xl text-[17px] leading-relaxed text-muted-foreground">{text}</p>
       {b.hasSubscription ? (
         <div className="mt-5 flex flex-wrap gap-2.5">
           <Button className="h-12" disabled={portal.isPending} onClick={() => portal.mutate(undefined)}>{b.paymentFailed ? "Update your card" : b.cancelAtPeriodEnd ? "Carry on with it" : "Card, invoices and plan"}</Button>
         </div>
       ) : (
-        <div className="mt-5 grid max-w-xl gap-3 sm:grid-cols-2">
-          {(["monthly", "annual"] as const).map((p) => (
-            <button key={p} type="button" disabled={checkout.isPending} onClick={() => checkout.mutate({ priceType: p })} className="rounded-2xl border-2 border-border bg-card p-4 text-left hover:border-foreground disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <span className="block text-base font-semibold">{p === "monthly" ? "Add a card, pay monthly" : "Add a card, pay yearly"}</span>
-              <span className="mt-1.5 block font-brand text-3xl font-extrabold leading-none">{pounds(p === "monthly" ? PRICE.monthly : PRICE.annual * 12)}</span>
-              <span className="mt-1 block text-[15px] text-muted-foreground">{p === "monthly" ? "a person, each month" : `a person, each year. That's ${pounds(PRICE.annual)} a month`}</span>
-            </button>
-          ))}
-        </div>
+        choices
       )}
       <p className="mt-6 max-w-xl text-[15px] leading-relaxed text-muted-foreground">You only pay for staff who can clock in. Managers are free. Stop someone's account and they come off your bill that day. Payments are handled by Stripe, and you can cancel there whenever you like.</p>
     </div>

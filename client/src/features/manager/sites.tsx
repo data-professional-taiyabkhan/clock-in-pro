@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useMutation } from "@tanstack/react-query";
 import { Crosshair, Plus } from "lucide-react";
@@ -18,6 +18,8 @@ import { Slider } from "@/components/ui/slider";
 import { Field, Nothing, Notice, PageHead } from "@/components/app/kit";
 import { Trouble } from "@/components/app/street";
 import { PAIRS, SITES, employeesOf, usePairs, useSites, useStaff } from "./data";
+
+const SiteMap = lazy(() => import("./site-map"));
 
 export function SitesPage() {
   const { data: sites } = useSites();
@@ -100,7 +102,7 @@ function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffId
   const team = employeesOf(staff).sort((a, b) => fullName(a).localeCompare(fullName(b)));
   const [form, setForm] = useState({ name: site?.name ?? "", postcode: site?.postcode ?? "", address: site?.address ?? "" });
   const [radius, setRadius] = useState(site?.radiusMeters ?? 80);
-  const [spot, setSpot] = useState<{ lat: number; lng: number; how: "saved" | "postcode" | "here" } | null>(site?.latitude && site.longitude ? { lat: Number(site.latitude), lng: Number(site.longitude), how: "saved" } : null);
+  const [spot, setSpot] = useState<{ lat: number; lng: number; how: "saved" | "postcode" | "here" | "pin" } | null>(site?.latitude && site.longitude ? { lat: Number(site.latitude), lng: Number(site.longitude), how: "saved" } : null);
   const [who, setWho] = useState(staffIds);
   const [finding, setFinding] = useState(false);
   const [problem, setProblem] = useState("");
@@ -110,13 +112,13 @@ function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffId
   /** postcodes.io is free, open UK data. It gives the middle of the postcode, which can be a few doors away. */
   const lookUp = async () => {
     const code = form.postcode.trim().toUpperCase();
-    if (!POSTCODE.test(code) || spot?.how === "here" || (spot?.how === "saved" && code === site?.postcode)) return;
+    if (!POSTCODE.test(code) || spot) return;
     setFinding(true);
     setProblem("");
     try {
       const res = await fetch(`https://api.postcodes.io/postcodes/${encodeURIComponent(code)}`);
       const { result } = await res.json();
-      if (!res.ok || typeof result?.latitude !== "number") setProblem("We don't know that postcode. Check it, or use where you are now.");
+      if (!res.ok || typeof result?.latitude !== "number") setProblem("We don't know that postcode. Check it, or press the button if you're there now.");
       else { setSpot({ lat: result.latitude, lng: result.longitude, how: "postcode" }); setForm((f) => ({ ...f, postcode: result.postcode })); }
     } catch {
       setProblem("We couldn't look that postcode up. If you're there now, use where you are instead.");
@@ -129,7 +131,7 @@ function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffId
     setProblem("");
     const fix = await getUserLocation();
     setFinding(false);
-    if (fix?.latitude === undefined || fix.longitude === undefined) setProblem("We couldn't get your location. Allow it for this site in your browser, or use the postcode.");
+    if (!fix) setProblem("We couldn't get your location. Allow it for this site in your browser, or use the postcode.");
     else setSpot({ lat: fix.latitude, lng: fix.longitude, how: "here" });
   };
 
@@ -147,7 +149,7 @@ function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffId
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!spot) return setProblem("We need to know where it is. Type the postcode, or press the button if you're there now.");
+    if (!spot) return setProblem("We need to know where it is. Check the postcode, or press the button if you're there now.");
     save.mutate();
   };
 
@@ -162,25 +164,30 @@ function SiteSheet({ site, staffIds, onClose }: { site: Location | null; staffId
           <Field label="What you call it">{(id) => <Input id={id} required maxLength={80} value={form.name} onChange={set("name")} />}</Field>
           <div className="space-y-2.5">
             <div className="grid grid-cols-[9rem_1fr] gap-3">
-              <Field label="Postcode">{(id) => <Input id={id} required autoComplete="postal-code" autoCapitalize="characters" value={form.postcode} onChange={(e) => { set("postcode")(e); if (spot?.how === "postcode") setSpot(null); }} onBlur={lookUp} />}</Field>
+              {/* A different postcode is a different place, however the last one was found */}
+              <Field label="Postcode">{(id) => <Input id={id} required autoComplete="postal-code" autoCapitalize="characters" value={form.postcode} onChange={(e) => { set("postcode")(e); setSpot(null); }} onBlur={lookUp} />}</Field>
               <Field label="Address, if it helps">{(id) => <Input id={id} maxLength={240} autoComplete="street-address" value={form.address} onChange={set("address")} />}</Field>
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <Button type="button" variant="outline" disabled={finding} onClick={useHere}><Crosshair />{finding ? "Finding it" : "I'm there now, use this spot"}</Button>
-              {spot && <a className="text-[15px] font-semibold underline decoration-2 underline-offset-4" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`}>Check it on a map</a>}
-            </div>
-            <p className="text-sm leading-relaxed text-muted-foreground" role="status">
-              {spot?.how === "postcode" ? `The middle of the boundary is the middle of ${form.postcode}, which can be a few doors away. Standing in the building and using the button is more exact.`
-                : spot?.how === "here" ? "The middle of the boundary is where you are now."
-                : spot ? "The middle of the boundary is where you put it last time." : ""}
-            </p>
+            <Button type="button" variant="outline" disabled={finding} onClick={useHere}><Crosshair />{finding ? "Finding it" : "I'm there now, use this spot"}</Button>
           </div>
 
           <div>
-            <p className="text-[15px] font-semibold" id="radius">How far the boundary goes</p>
-            <Ground radius={radius} className="mt-2 w-full" />
-            <Slider aria-labelledby="radius" className="mt-4" min={0} max={100} step={1} value={[toSlider(radius)]} onValueChange={([v]) => setRadius(fromSlider(v))} />
-            <p className="mt-3"><b className="font-brand text-2xl font-extrabold">{radius} metres</b> <span className="text-[15px] text-muted-foreground">from the middle. {reach(radius)}.</span></p>
+            <p className="text-[15px] font-semibold" id="radius">The boundary</p>
+            <p className="mt-0.5 text-[15px] leading-relaxed text-muted-foreground" role="status">
+              {!spot ? "Type the postcode and your street shows up here."
+                : spot.how === "postcode" ? `This is the middle of ${form.postcode}, which can be a few doors away. Move the pin if it's not on your door.`
+                : spot.how === "here" ? "The pin is where you are now. Move it if it's not quite right."
+                : "Staff can clock in from anywhere inside the green ring."}
+            </p>
+            <div className="mt-3">
+              {spot ? (
+                <Suspense fallback={<div className="skeleton h-64 rounded-2xl bg-muted sm:h-72" />}><SiteMap place={spot} radius={radius} onMove={(p) => setSpot({ ...p, how: "pin" })} /></Suspense>
+              ) : (
+                <Ground radius={radius} className="w-full" />
+              )}
+            </div>
+            <Slider aria-labelledby="radius" className="mt-5" min={0} max={100} step={1} value={[toSlider(radius)]} onValueChange={([v]) => setRadius(fromSlider(v))} />
+            <p className="mt-3"><b className="font-brand text-2xl font-extrabold">{radius} metres</b> <span className="text-[15px] text-muted-foreground">from the pin. {reach(radius)}.</span></p>
             {radius < 50 && <p className="mt-1 text-sm text-muted-foreground">Phones can be 20 metres out indoors, so a tight boundary may turn away people who are really there.</p>}
           </div>
 

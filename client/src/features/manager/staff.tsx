@@ -5,8 +5,9 @@ import { Plus } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { cleanError, fullName, type Location, type SafeUser } from "@/lib/types";
 import type { Org } from "@/lib/session";
-import { CHARGING, PRICE } from "@/lib/billing";
-import { count, dateKeyOf, list, pounds } from "@/lib/format";
+import { inWords } from "@shared/price";
+import { CHARGING } from "@/lib/billing";
+import { count, dateKeyOf, list } from "@/lib/format";
 import { addDays, startOfWeek } from "@/lib/dates";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -185,7 +186,7 @@ function AddSheet({ role: startRole, org, sites, onClose }: { role: "employee" |
               {role === "employee" && <SiteChecks sites={sites} value={at} onChange={setAt} />}
               <Trouble>{add.isError && cleanError(add.error)}</Trouble>
               <Button type="submit" className="h-12 w-full" disabled={add.isPending}>{add.isPending ? "Adding" : "Add and send the link"}</Button>
-              {CHARGING && <p className="text-sm text-muted-foreground">{role === "admin" ? "Managers are free." : `${pounds(PRICE.monthly)} a month each once your free month is over, or ${pounds(PRICE.annual)} if you pay yearly.`}</p>}
+              {CHARGING && <p className="text-sm text-muted-foreground">{role === "admin" ? "Managers are free." : `Once your free month is over you pay ${inWords("monthly")}.`}</p>}
             </form>
           </>
         )}

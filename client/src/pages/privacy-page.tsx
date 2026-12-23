@@ -6,7 +6,7 @@ import { Reading } from "@/components/layout/marketing-layout";
 
 const KEPT: { what: string; why: ReactNode; until: string }[] = [
   { what: "Your name and email", why: "So you can sign in, and your manager can tell whose hours are whose.", until: "Until your manager deletes your account." },
-  { what: "Your shifts, clock-ins and clock-outs", why: "To work out your hours, your pay, and who was late. We note which site it was and whether you used your face, your PIN, or a manager typed it in.", until: "Until your manager deletes them. Employers have to keep records of hours for up to six years." },
+  { what: "Your shifts, clock-ins, breaks and clock-outs", why: "To work out your hours, your pay, and who was late. We note which site it was and whether you used your face, your PIN, or a manager typed it in.", until: "Until your manager deletes them. Employers have to keep records of hours for up to six years." },
   { what: "Each try at clocking in", why: "Where your phone was, what kind of phone and browser it is, whether it worked, and how closely your face matched. It shows a clock-in was genuine, and helps when something goes wrong.", until: "12 months." },
   { what: "The numbers that describe your face", why: "Only if you choose the face check. They're used to check it's you, and for nothing else.", until: "Until you delete them, your account is stopped, or you haven't used them for 12 months." },
   { what: "A record that you agreed to the face check", why: "When you agreed, to which wording, and from which internet address and browser. It proves you were asked.", until: "For as long as you have an account." },
@@ -22,7 +22,7 @@ export default function PrivacyPage() {
       intro={
         <>
           <p>What Clock-In Pro knows about you, why, who else sees it, and when it's deleted. In plain words.</p>
-          <p className="mt-2 text-base">Last changed on 22 December 2026.</p>
+          <p className="mt-2 text-base">Last changed on 23 December 2026.</p>
         </>
       }
       sections={[
@@ -68,7 +68,7 @@ export default function PrivacyPage() {
         {
           id: "where-you-are",
           title: "Where you are",
-          body: <p>Your phone tells us where it is at the moment you clock in and the moment you clock out. We use it to check you're at work. We don't follow you in between, and we can't: the app only asks when you press the button.</p>,
+          body: <p>Your phone tells us where it is, and how sure it is, at the moment you clock in, come back from a break or clock out. We use it to check you're at work. We don't follow you in between, and we can't: the app only asks when you press the button.</p>,
         },
         {
           id: "others",
@@ -82,10 +82,15 @@ export default function PrivacyPage() {
                 <li><b>Resend</b> sends our emails, such as set-up links and sign-in codes.</li>
                 {CHARGING && <li><b>Stripe</b> takes payments from businesses. It never gets staff details, only how many people there are to pay for.</li>}
               </ul>
-              <p>Some of these are American companies. When that means data leaving the UK, it's covered by the contracts UK law asks for. When a manager types in a site's postcode, their browser looks it up with postcodes.io, a free service for UK addresses.</p>
+              <p>Some of these are American companies. When that means data leaving the UK, it's covered by the contracts UK law asks for. When a manager types in a site's postcode, their browser looks it up with postcodes.io, a free service for UK addresses. The map on that page comes from OpenStreetMap, which sees the manager's internet address and the area they're looking at. Neither gets anything about staff.</p>
               <p>Your manager can see your hours, shifts, and whether you've set up a face or a PIN. They can't see the numbers that describe your face, your PIN or your password.</p>
             </>
           ),
+        },
+        {
+          id: "demo",
+          title: "If you try the demo",
+          body: <p>You get your own copy of a made-up café. We don't ask who you are, the face check is off, and it doesn't ask your phone where you are. Whatever you type or change is deleted within a day, or as soon as you leave it.</p>,
         },
         {
           id: "cookies",

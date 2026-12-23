@@ -1,21 +1,21 @@
 import type { ReactNode } from "react";
 import { signOut, useOrg, useUser } from "@/lib/session";
-import { PRICE, useBilling, useCheckout, usePortal } from "@/lib/billing";
-import { count, pounds } from "@/lib/format";
+import { bill, headline, pounds } from "@shared/price";
+import { useBilling, useCheckout, usePortal } from "@/lib/billing";
+import { count } from "@/lib/format";
 import { colourOf } from "@/lib/colour";
 import { Button } from "@/components/ui/button";
-import { Waiting } from "@/components/app/frame";
 import { Street, StreetTitle, TextLink } from "@/components/app/street";
 
 /** Lets a workplace in while its free month or subscription is running, and says plainly what to do when it isn't. */
 export function SubscriptionGate({ children }: { children: ReactNode }) {
-  const { data: billing, isLoading } = useBilling();
+  const { data: billing } = useBilling();
   const { data: user } = useUser();
   const { data: org } = useOrg();
   const checkout = useCheckout();
   const portal = usePortal();
 
-  if (isLoading) return <Waiting />;
+  // Don't hold everyone up for the answer: the server turns requests away by itself if it's no
   if (!billing || billing.isActive) return <>{children}</>;
 
   const manager = user?.role === "admin";
@@ -38,10 +38,10 @@ export function SubscriptionGate({ children }: { children: ReactNode }) {
                 <button key={plan} type="button" disabled={busy} onClick={() => checkout.mutate({ priceType: plan })} className="flex w-full items-center justify-between gap-4 rounded-2xl border-2 border-border bg-card p-4 text-left hover:border-foreground disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <span>
                     <span className="block text-[17px] font-semibold">{plan === "monthly" ? "Pay monthly" : "Pay yearly"}</span>
-                    <span className="block text-[15px] text-muted-foreground">{pounds(PRICE[plan] * (plan === "annual" ? 12 : 1))} for each member of staff</span>
+                    <span className="block text-[15px] text-muted-foreground">{headline(plan).figure} {headline(plan).line}</span>
                   </span>
                   <span className="shrink-0 text-right">
-                    <span className="block font-brand text-3xl font-extrabold leading-none">{pounds(PRICE[plan] * staff * (plan === "annual" ? 12 : 1))}</span>
+                    <span className="block font-brand text-3xl font-extrabold leading-none">{pounds(bill(plan, staff), true)}</span>
                     <span className="text-sm text-muted-foreground">{plan === "annual" ? "a year" : "a month"} for {count(staff, "person", "people")}</span>
                   </span>
                 </button>

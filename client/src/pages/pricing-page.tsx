@@ -3,8 +3,9 @@ import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { MarketingLayout, Questions } from "@/components/layout/marketing-layout";
-import { CHARGING, PRICE, START, type Plan } from "@/lib/billing";
-import { count, pounds } from "@/lib/format";
+import { FLAT, PRICES, bill, billLines, inWords, pounds, type Plan } from "@shared/price";
+import { CHARGING, START } from "@/lib/billing";
+import { count } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const CHOICE = { q: "Do my staff have to use their face?", a: "No. Everyone chooses between a quick face check and a PIN, and can change their mind. The law expects a real choice, so we built it that way." };
@@ -12,8 +13,8 @@ const NO_PHONE = { q: "What if someone hasn't got a smartphone?", a: "They can c
 
 const QUESTIONS = [
   { q: "What do I pay today?", a: "Nothing. You add a card when you sign up, and the first payment is taken after 30 days. Cancel before then and you pay nothing at all." },
-  { q: "Who counts?", a: "Anyone on your team who can clock in. Managers are free, however many you have. When someone leaves you stop their account, and they come off your bill that day." },
-  { q: "What if someone starts halfway through the month?", a: "You pay for the days they're there. Stripe works out the difference and puts it on your next bill." },
+  { q: "Who counts?", a: "Anyone on your team who can clock in. Managers are free, however many you have. When someone leaves you stop their account, and they come off the count that day." },
+  { q: "What if someone starts halfway through the month?", a: FLAT ? `Nothing changes until more than ${PRICES.monthly.covers} of you clock in. After that you pay for each extra person from the day they start.` : "You pay for the days they're there. Stripe works out the difference and puts it on your next bill." },
   CHOICE,
   NO_PHONE,
   { q: "Can I get out of it?", a: "Whenever you like, from Settings. It carries on to the end of what you've already paid for, then stops. There's no contract to see out." },
@@ -52,13 +53,13 @@ export default CHARGING ? PricingPage : FreeForNow;
 function PricingPage() {
   const [people, setPeople] = useState(8);
   const [plan, setPlan] = useState<Plan>("monthly");
-  const month = PRICE[plan] * people;
+  const total = bill(plan, people);
 
   return (
     <MarketingLayout>
       <section className="mx-auto max-w-6xl px-4 pb-16 pt-14 sm:px-6 lg:pt-20">
-        <h1 className="max-w-3xl text-balance font-brand text-[clamp(3.25rem,9vw,6rem)] font-extrabold leading-[0.9]">Pay for the people who clock in</h1>
-        <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">One price for each person, with everything included. Your first month is free, and so are managers.</p>
+        <h1 className="max-w-3xl text-balance font-brand text-[clamp(3.25rem,9vw,6rem)] font-extrabold leading-[0.9]">{FLAT ? "One price for the whole team" : "Pay for the people who clock in"}</h1>
+        <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">{FLAT ? "Everyone and everything included" : "One price for each person, with everything included"}. Your first month is free, and so are managers.</p>
 
         <div className="mt-14 grid items-center gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
           <div>
@@ -72,7 +73,7 @@ function PricingPage() {
             <p className="mt-7 text-lg font-semibold" id="people">How many of you clock in?</p>
             <Slider aria-labelledby="people" className="mt-3 max-w-xl" min={1} max={60} step={1} value={[people]} onValueChange={([v]) => setPeople(v)} />
             <p className="mt-4 font-brand text-[2.6rem] font-extrabold leading-none">{people === 60 ? "60 people or more" : count(people, "person", "people")}</p>
-            <p className="mt-2 max-w-md text-base leading-relaxed text-muted-foreground">{plan === "monthly" ? `${pounds(PRICE.monthly)} each, every month.` : `${pounds(PRICE.annual * 12)} each for the year, which is ${pounds(PRICE.annual)} a month.`}</p>
+            <p className="mt-2 max-w-md text-base leading-relaxed text-muted-foreground">{inWords(plan)}.</p>
           </div>
 
           {/* A till receipt: what you'd pay, added up */}
@@ -80,16 +81,16 @@ function PricingPage() {
             <div className="rotate-[1.2deg] rounded-t-md bg-paper px-6 pb-8 pt-6 text-[#262257] shadow-[0_30px_60px_-30px_rgba(20,20,60,0.6)] [clip-path:polygon(0_0,100%_0,100%_calc(100%-9px),96%_100%,92%_calc(100%-9px),88%_100%,84%_calc(100%-9px),80%_100%,76%_calc(100%-9px),72%_100%,68%_calc(100%-9px),64%_100%,60%_calc(100%-9px),56%_100%,52%_calc(100%-9px),48%_100%,44%_calc(100%-9px),40%_100%,36%_calc(100%-9px),32%_100%,28%_calc(100%-9px),24%_100%,20%_calc(100%-9px),16%_100%,12%_calc(100%-9px),8%_100%,4%_calc(100%-9px),0_100%)]">
               <p className="border-b-2 border-[#262257] pb-3 text-center font-brand text-3xl font-extrabold leading-none">Clock-In Pro</p>
               <dl className="mt-4 space-y-2 text-base [&>div]:flex [&>div]:justify-between [&>div]:gap-4">
-                <div><dt>{count(people, "person", "people")} at {pounds(PRICE[plan])}</dt><dd className="tabular-nums">{pounds(month)}</dd></div>
+                {billLines(plan, people).map(([what, pence]) => <div key={what}><dt>{what}</dt><dd className="tabular-nums">{pounds(pence, true)}</dd></div>)}
                 <div><dt>Managers</dt><dd>Free</dd></div>
                 <div><dt>Sites</dt><dd>As many as you like</dd></div>
                 <div><dt>Your first month</dt><dd>Free</dd></div>
               </dl>
               <div className="mt-4 flex items-end justify-between border-t-2 border-[#262257] pt-3" aria-live="polite">
                 <span className="font-semibold">{plan === "monthly" ? "Each month" : "Each year"}</span>
-                <span className="font-brand text-[3.4rem] font-extrabold leading-[0.85] tabular-nums">{pounds(plan === "monthly" ? month : month * 12)}</span>
+                <span className="font-brand text-[3.4rem] font-extrabold leading-[0.85] tabular-nums">{pounds(total, true)}</span>
               </div>
-              {plan === "annual" && <p className="mt-3 text-center text-[15px] font-semibold text-[#0B7A55]">{pounds((PRICE.monthly - PRICE.annual) * 12 * people)} less than paying monthly</p>}
+              {plan === "annual" && <p className="mt-3 text-center text-[15px] font-semibold text-[#0B7A55]">{pounds(12 * bill("monthly", people) - total)} less than paying monthly</p>}
             </div>
           </div>
         </div>

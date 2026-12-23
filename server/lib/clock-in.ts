@@ -1,5 +1,7 @@
-import { MAX_SHIFT_HOURS, markToCheck } from "@shared/attendance";
+import type { AttendanceRecord, Location } from "@shared/schema";
+import { MAX_SHIFT_HOURS, endBreaks, markToCheck } from "@shared/attendance";
 import { storage } from "../storage";
+import { isDemo } from "./demo";
 
 /** Metres between two points on the globe. */
 export function distanceMetres(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -10,19 +12,29 @@ export function distanceMetres(lat1: number, lon1: number, lat2: number, lon2: n
   return 6371e3 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-const howFar = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`);
+const howFar = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace(/\.0$/, "")} km`);
 
-export interface Fix { latitude: number; longitude: number }
+export interface Fix {
+  latitude: number;
+  longitude: number;
+  /** Metres the phone says it could be out by. */
+  accuracy?: number;
+}
 
 export type SiteCheck =
   | { ok: true; site: { id: number; name: string } | null; fix?: Fix }
-  | { ok: false; status: number; code: "needs_location" | "off_site"; message: string; reason: string; fix?: Fix; metresAway?: number };
+  | { ok: false; status: number; code: "needs_location" | "off_site" | "vague"; message: string; reason: string; fix?: Fix; metresAway?: number };
+
+/** Phones are usually right to within 100 m, even indoors. Past this, it's only guessing from the nearest mast. */
+const VAGUE_METRES = 150;
 
 export function readFix(raw: unknown): Fix | undefined {
-  const r = raw as { latitude?: unknown; longitude?: unknown } | null | undefined;
+  const r = raw as { latitude?: unknown; longitude?: unknown; accuracy?: unknown } | null | undefined;
   const latitude = r ? Number.parseFloat(String(r.latitude)) : NaN;
   const longitude = r ? Number.parseFloat(String(r.longitude)) : NaN;
-  return Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : undefined;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return undefined;
+  const accuracy = typeof r?.accuracy === "number" && r.accuracy >= 0 && r.accuracy < 1e6 ? Math.round(r.accuracy) : undefined;
+  return { latitude, longitude, ...(accuracy !== undefined && { accuracy }) };
 }
 
 /**
@@ -31,6 +43,13 @@ export function readFix(raw: unknown): Fix | undefined {
  */
 export async function checkSite(userId: number, rawFix: unknown): Promise<SiteCheck> {
   const assigned = await storage.getEmployeeLocations(userId);
+  const check = nearSite(assigned, rawFix);
+  // Nobody trying the demo is really standing outside the made-up café
+  if (!check.ok && (await isDemo(assigned[0].organizationId))) return { ok: true, site: { id: assigned[0].id, name: assigned[0].name } };
+  return check;
+}
+
+function nearSite(assigned: Location[], rawFix: unknown): SiteCheck {
   const fix = readFix(rawFix);
   if (assigned.length === 0) return { ok: true, site: null, fix };
   if (!fix) {
@@ -41,11 +60,21 @@ export async function checkSite(userId: number, rawFix: unknown): Promise<SiteCh
   }
   let nearest = Infinity;
   let nearestName = assigned[0].name;
+  let outBy = Infinity;
   for (const site of assigned) {
     if (!site.latitude || !site.longitude) continue;
     const d = distanceMetres(fix.latitude, fix.longitude, parseFloat(site.latitude), parseFloat(site.longitude));
     if (d <= (site.radiusMeters || 100)) return { ok: true, site: { id: site.id, name: site.name }, fix };
     if (d < nearest) { nearest = d; nearestName = site.name; }
+    outBy = Math.min(outBy, d - (site.radiusMeters || 100));
+  }
+  // They may well be there: the phone just can't tell. On iPhones it's nearly always "Precise Location" being off.
+  if (fix.accuracy !== undefined && fix.accuracy > VAGUE_METRES && outBy < fix.accuracy) {
+    return {
+      ok: false, status: 403, code: "vague", fix, metresAway: Math.round(nearest),
+      reason: `Phone only sure to within ${howFar(fix.accuracy)}`,
+      message: `Your phone only knows where you are to within ${howFar(fix.accuracy)}. Turn on precise location for your browser, or stand by a window or a door, then try again.`,
+    };
   }
   const known = Number.isFinite(nearest);
   return {
@@ -62,7 +91,7 @@ const LEAVING_METRES = 200;
 /** Where someone was when they clocked out, if that's worth a note for their manager. */
 export async function whereabouts(userId: number, rawFix: unknown): Promise<string | null> {
   const sites = (await storage.getEmployeeLocations(userId)).filter((s) => s.latitude && s.longitude);
-  if (sites.length === 0) return null;
+  if (sites.length === 0 || (await isDemo(sites[0].organizationId))) return null;
   const fix = readFix(rawFix);
   if (!fix) return "Their phone didn't share where it was at clock-out.";
   const [nearest] = sites
@@ -77,3 +106,6 @@ export async function getOpenClockIn(userId: number) {
   if (!open) return undefined;
   return Date.now() - new Date(open.clockInTime).getTime() < MAX_SHIFT_HOURS * 60 * 60 * 1000 ? open : undefined;
 }
+
+/** The same check that clocks someone in brings them back from a break. */
+export const backFromBreak = (open: AttendanceRecord) => storage.updateAttendanceRecord(open.id, { breaks: endBreaks(open.breaks, new Date()) });

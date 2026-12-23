@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
-import { refresh, useUser } from "@/lib/session";
+import { fetchAhead, lastRole, page, rememberRole, whenIdle } from "@/lib/ahead";
+import { myOrg, refresh, useUser } from "@/lib/session";
 import { BILLING, START } from "@/lib/billing";
 import { lastWorkplace, onHomeScreen } from "@/lib/install";
 import { Toaster } from "@/components/ui/toaster";
@@ -13,20 +14,39 @@ import { StagingBanner } from "@/components/staging-banner";
 import { Waiting } from "@/components/app/frame";
 
 // Each part loads when it's opened, so a phone clocking in never downloads the manager's screens
-const LandingPage = lazy(() => import("@/pages/landing-page"));
-const PricingPage = lazy(() => import("@/pages/pricing-page"));
-const SecurityPage = lazy(() => import("@/pages/security-page"));
-const PrivacyPage = lazy(() => import("@/pages/privacy-page"));
-const TermsPage = lazy(() => import("@/pages/terms-page"));
-const LoginPage = lazy(() => import("@/pages/login-page"));
-const SignupPage = lazy(() => import("@/pages/signup-page"));
-const OrgLoginPage = lazy(() => import("@/pages/org-login-page"));
-const SetupPage = lazy(() => import("@/pages/setup-page"));
-const ForgotPasswordPage = lazy(() => import("@/pages/forgot-password-page"));
-const ResetPasswordPage = lazy(() => import("@/pages/reset-password-page"));
-const NotFound = lazy(() => import("@/pages/not-found"));
-const StaffApp = lazy(() => import("@/features/staff/staff-app"));
-const ManagerApp = lazy(() => import("@/features/manager/manager-app"));
+const LandingPage = page(() => import("@/pages/landing-page"));
+const FilmPage = page(() => import("@/pages/film-page"));
+const DemoPage = page(() => import("@/pages/demo-page"));
+const PricingPage = page(() => import("@/pages/pricing-page"));
+const SecurityPage = page(() => import("@/pages/security-page"));
+const PrivacyPage = page(() => import("@/pages/privacy-page"));
+const TermsPage = page(() => import("@/pages/terms-page"));
+const LoginPage = page(() => import("@/pages/login-page"));
+const SignupPage = page(() => import("@/pages/signup-page"));
+const OrgLoginPage = page(() => import("@/pages/org-login-page"));
+const SetupPage = page(() => import("@/pages/setup-page"));
+const ForgotPasswordPage = page(() => import("@/pages/forgot-password-page"));
+const ResetPasswordPage = page(() => import("@/pages/reset-password-page"));
+const NotFound = page(() => import("@/pages/not-found"));
+const StaffApp = page(() => import("@/features/staff/staff-app"));
+const ManagerApp = page(() => import("@/features/manager/manager-app"));
+
+// Someone who was signed in last time probably still is. Ask for their screens now, not once each answer is in.
+const role = lastRole();
+if (role) {
+  fetchAhead(["/api/user"], myOrg, [BILLING]);
+  if (role === "admin") { ManagerApp.ahead(); import("@/features/manager/data").then((m) => m.managerAhead()); }
+  else { StaffApp.ahead(); import("@/features/staff/data").then((m) => m.staffAhead()); }
+}
+
+/** The pages someone is likely to open next. */
+function usePagesAhead(signedIn: boolean) {
+  const [at] = useLocation();
+  useEffect(() => {
+    const next = at.startsWith("/org/") || at.startsWith("/setup/") ? [StaffApp] : at === "/login" || at === "/signup" ? [ManagerApp] : signedIn ? [] : [PricingPage, SecurityPage, SignupPage, LoginPage];
+    return whenIdle(() => next.forEach((p) => p.ahead()));
+  }, [at, signedIn]);
+}
 
 /** Back from one of Stripe's pages: ?billing=success, cancelled or portal. */
 function useStripeReturn() {
@@ -36,7 +56,8 @@ function useStripeReturn() {
     const billing = url.searchParams.get("billing");
     if (!billing) return;
     url.searchParams.delete("billing");
-    window.history.replaceState({}, "", url.pathname + url.search);
+    window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    if (billing === "practised") toast({ title: "Paid, for practice", description: "Stripe took the payment from the pretend card. The invoice is under Card, invoices and plan." });
     if (billing === "success") toast({ title: "Your card is saved", description: "Nothing is charged until your free month ends." });
     if (billing === "cancelled") toast({ title: "No card added", description: "That's fine. Your free month carries on, and you can add one from Settings." });
     // Ask Stripe what changed rather than waiting for it to tell us
@@ -51,7 +72,7 @@ function useScrollToTop() {
 }
 
 const TITLES: Record<string, string> = {
-  "/pricing": "Pricing", "/security": "Security", "/privacy": "Privacy notice", "/terms": "Terms",
+  "/film": "The film", "/demo": "The demo", "/pricing": "Pricing", "/security": "Security", "/privacy": "Privacy notice", "/terms": "Terms",
   "/login": "Sign in", "/signup": START, "/forgot-password": "Forgotten password", "/reset-password": "New password",
   "/rota": "Rota", "/staff": "Staff", "/hours": "Hours", "/sites": "Sites", "/settings": "Settings", "/shifts": "Shifts", "/me": "Me",
 };
@@ -79,10 +100,14 @@ function Pages() {
   useStripeReturn();
   useScrollToTop();
   usePageTitle(user?.role);
+  usePagesAhead(!!user);
+  useEffect(() => { if (!isLoading) rememberRole(user?.role ?? null); }, [isLoading, user?.role]);
   if (isLoading) return <Waiting />;
 
   return (
     <Switch>
+      <Route path="/film"><FilmPage /></Route>
+      <Route path="/demo"><DemoPage /></Route>
       <Route path="/pricing"><PricingPage /></Route>
       <Route path="/security"><SecurityPage /></Route>
       <Route path="/privacy"><PrivacyPage /></Route>

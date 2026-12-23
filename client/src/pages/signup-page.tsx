@@ -7,6 +7,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { EmailCodeForm, codeSent, type CodeSent } from "@/components/auth/email-code-form";
 import { Field } from "@/components/app/kit";
 import { Street, StreetTitle, TextLink, Trouble } from "@/components/app/street";
+import { headline } from "@shared/price";
 import { CHARGING, START } from "@/lib/billing";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { cleanError } from "@/lib/types";
@@ -77,16 +78,16 @@ export default function SignupPage() {
             {CHARGING && <fieldset>
               <legend className="text-[15px] font-semibold">After the free month</legend>
               <div className="mt-2 grid grid-cols-2 gap-3">
-                {([["monthly", "£3.50", "a person, each month"], ["annual", "£36", "a person, each year"]] as const).map(([value, price, per]) => (
+                {(["monthly", "annual"] as const).map((value) => (
                   <label key={value} className={cn("cursor-pointer rounded-2xl border-2 bg-card p-3.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", plan === value ? "border-foreground" : "border-border")}>
                     <input type="radio" name="plan" value={value} checked={plan === value} onChange={() => setPlan(value)} className="sr-only" />
                     <span className="block text-[15px] font-semibold">{value === "monthly" ? "Pay monthly" : "Pay yearly"}</span>
-                    <span className="mt-1 block font-brand text-3xl font-extrabold leading-none">{price}</span>
-                    <span className="mt-1 block text-sm leading-snug text-muted-foreground">{per}{value === "annual" && ", so £3 a month"}</span>
+                    <span className="mt-1 block font-brand text-3xl font-extrabold leading-none">{headline(value).figure}</span>
+                    <span className="mt-1 block text-sm leading-snug text-muted-foreground">{headline(value).line}</span>
                   </label>
                 ))}
               </div>
-              <p className="mt-2 text-sm text-muted-foreground">Only for staff who clock in. Managers are free.</p>
+              <p className="mt-2 text-sm text-muted-foreground">Managers are free.</p>
             </fieldset>}
 
             <Trouble>{problem && !linkProblem && problem}</Trouble>

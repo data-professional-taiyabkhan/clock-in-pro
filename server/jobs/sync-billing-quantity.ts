@@ -4,12 +4,13 @@
  * Runs daily and on demand whenever employees are added, removed or deactivated.
  */
 import { storage } from "../storage";
-import { ENTITLED_STATUSES, getStripe, isCharging, syncSubscriptionFromStripe } from "../lib/billing";
+import { ENTITLED_STATUSES, isCharging, paysAt, syncSubscriptionFromStripe } from "../lib/billing";
 
 export async function syncBillingQuantity(organisationId: number): Promise<void> {
   try {
-    const stripe = isCharging() ? await getStripe() : null;
-    if (!stripe) return;
+    const org = await storage.getOrganization(organisationId);
+    const till = org && paysAt(org);
+    if (!till) return;
 
     const sub = await storage.getSubscription(organisationId);
     if (!sub || !ENTITLED_STATUSES.includes(sub.status)) return;
@@ -17,6 +18,7 @@ export async function syncBillingQuantity(organisationId: number): Promise<void>
     const quantity = await storage.getActiveEmployeeCount(organisationId);
     if (quantity === sub.activeEmployeeQuantity) return;
 
+    const stripe = await till.stripe();
     const stripeSub = await stripe.subscriptions.retrieve(sub.stripeSubscriptionId);
     const itemId = stripeSub.items.data[0]?.id;
     if (!itemId) return;
@@ -40,7 +42,7 @@ export function startBillingSyncJob(): void {
       for (const org of orgs) {
         // Refresh the subscription status first (safety net if a Stripe webhook was missed)
         try {
-          await syncSubscriptionFromStripe(org.id, true);
+          await syncSubscriptionFromStripe(org, true);
         } catch (error) {
           console.error(`[billing] Status refresh failed for org ${org.id}:`, error);
         }

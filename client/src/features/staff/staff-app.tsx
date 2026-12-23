@@ -2,10 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Redirect, Route, Switch } from "wouter";
 import { CalendarDays, Clock3, ReceiptText, UserRound } from "lucide-react";
 import type { SafeUser } from "@/lib/types";
+import { whenIdle } from "@/lib/ahead";
 import { useOrg } from "@/lib/session";
 import { rememberWorkplace } from "@/lib/install";
+import { DemoStrip } from "@/components/app/demo-strip";
 import { Frame, Waiting, WorkplaceName, type Tab } from "@/components/app/frame";
 import { ClockTab } from "./clock";
+import { staffAhead } from "./data";
 import { HoursTab } from "./hours";
 import { MeTab } from "./me";
 import { SetUp } from "./set-up";
@@ -24,7 +27,8 @@ export default function StaffApp({ user }: { user: SafeUser }) {
   // Stays on through every step, even once a PIN or a face is saved, until they press "Go to the clock"
   const [settingUp, setSettingUp] = useState<"choose" | "agree" | null>(nothingSet ? "choose" : null);
   useEffect(() => { if (nothingSet) setSettingUp((s) => s ?? "choose"); }, [nothingSet]);
-  useEffect(() => { if (org) rememberWorkplace(org.slug); }, [org]);
+  useEffect(() => { if (org && !org.demo) rememberWorkplace(org.slug); }, [org]);
+  useEffect(() => whenIdle(staffAhead()), []);
   const setUpFace = useCallback(() => setSettingUp("agree"), []);
   const done = useCallback(() => setSettingUp(null), []);
 
@@ -42,7 +46,7 @@ export default function StaffApp({ user }: { user: SafeUser }) {
   }
 
   return (
-    <Frame tabs={TABS} title={<WorkplaceName org={org} />} narrow>
+    <Frame tabs={TABS} title={<WorkplaceName org={org} />} strip={org.demo && <DemoStrip as="staff" />} narrow>
       <Switch>
         <Route path="/shifts"><ShiftsTab /></Route>
         <Route path="/hours"><HoursTab user={user} /></Route>

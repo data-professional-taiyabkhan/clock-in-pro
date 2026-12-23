@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Pencil } from "lucide-react";
-import { needsCheck, plainNote } from "@shared/attendance";
+import { breakMinutes, needsCheck, plainNote } from "@shared/attendance";
 import { minutesOf, totalMinutes, type ClockIn } from "@/lib/attendance";
 import { dayNumber, hhmm, howLong, payHours, shortDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -79,6 +79,11 @@ function Entry({ record: r, first, onEdit }: { record: ClockIn; first: boolean; 
           </button>
         )}
       </div>
+      {r.breaks.map((b) => (
+        <p key={b.from} className="mt-1 text-sm">
+          {b.to ? `Break ${hhmm(b.from)} to ${hhmm(b.to)}, ${howLong(breakMinutes(b, r))}` : `On a break since ${hhmm(b.from)}`}{b.paid && " (paid)"}
+        </p>
+      ))}
       {(late > 0 || early > 0) && (
         <p className="mt-1.5 flex flex-wrap gap-2">
           {late > 0 && <Stamp>{late === 1 ? "1 minute" : howLong(late)} late</Stamp>}

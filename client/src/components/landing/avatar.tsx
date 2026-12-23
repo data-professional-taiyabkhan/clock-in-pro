@@ -16,6 +16,7 @@ export const LOOKS = {
   amara: { skin: "#7A4B2E", hair: "#1E1410", style: "curly", top: "#4F46E5", backdrop: "#E3E1FF" },
   ben: { skin: "#F1C9A8", hair: "#6B4226", style: "short", top: "#10A37F", backdrop: "#D7F5EA" },
   priya: { skin: "#B9784F", hair: "#141012", style: "long", top: "#D9467A", backdrop: "#FBDCE7" },
+  jane: { skin: "#EFC3A4", hair: "#8E8A93", style: "long", top: "#262257", backdrop: "#DCE4FF" },
   you: { skin: "#C98F68", hair: "#2F3B6B", style: "hijab", top: "#0E7490", backdrop: "#D3EEF5" },
   kwame: { skin: "#5A3622", hair: "#120C09", style: "buzz", top: "#D97706", backdrop: "#FCE8C8" },
   sofia: { skin: "#E8B48F", hair: "#9A4B1F", style: "bun", top: "#7C3AED", backdrop: "#ECE1FF" },

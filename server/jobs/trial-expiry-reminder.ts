@@ -21,6 +21,7 @@ async function once(what: string, send: () => Promise<{ ok: boolean }>): Promise
 }
 
 async function remind(org: Organization): Promise<number> {
+  if (org.kind !== "customer") return 0;
   const sub = await storage.getSubscription(org.id);
   if (sub && ENTITLED_STATUSES.includes(sub.status)) return 0;
 

@@ -1,10 +1,14 @@
+import { useEffect } from "react";
 import { Redirect, Route, Switch } from "wouter";
 import { CalendarDays, MapPin, ReceiptText, Settings, Sun, UsersRound } from "lucide-react";
 import type { SafeUser } from "@/lib/types";
+import { whenIdle } from "@/lib/ahead";
 import { useOrg } from "@/lib/session";
 import { Frame, Waiting, WorkplaceName, type Tab } from "@/components/app/frame";
+import { DemoStrip } from "@/components/app/demo-strip";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BillingNotice } from "./billing-notice";
+import { managerAhead } from "./data";
 import { HoursPage } from "./hours";
 import { RotaPage } from "./rota";
 import { SettingsPage } from "./settings";
@@ -23,9 +27,10 @@ const TABS: Tab[] = [
 
 export default function ManagerApp({ user }: { user: SafeUser }) {
   const { data: org } = useOrg();
+  useEffect(() => whenIdle(managerAhead()), []);
   if (!org) return <Waiting />;
   return (
-    <Frame tabs={TABS} title={<WorkplaceName org={org} />} right={<ThemeToggle />} banner={<BillingNotice />}>
+    <Frame tabs={TABS} title={<WorkplaceName org={org} />} right={<ThemeToggle />} strip={org.demo && <DemoStrip as="manager" />} banner={<BillingNotice />}>
       <Switch>
         <Route path="/rota"><RotaPage /></Route>
         <Route path="/staff"><StaffPage user={user} org={org} /></Route>

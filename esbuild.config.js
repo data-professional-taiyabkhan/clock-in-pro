@@ -28,24 +28,36 @@ function compressSite(dir) {
   return [before, after];
 }
 
-/** Set-up and sign-in links go to staff, who don't need the sales pitch in the preview, or a place in Google. */
-function writeStaffPage(dir) {
+/** The same page with a different preview, for links that go somewhere else. */
+function writePreview(dir, name, swaps) {
   let page = fs.readFileSync(path.join(dir, "index.html"), "utf8");
-  const swap = (from, to) => {
+  for (const [from, to] of swaps) {
     if (!from.test(page)) throw new Error(`index.html has changed: couldn't find ${from}`);
     page = page.replace(from, to);
-  };
-  swap(/content="index, follow"/, 'content="noindex"');
-  swap(/(og:title" content=")[^"]*/, "$1Clock in on your phone");
-  swap(/(og:description" content=")[^"]*/, "$1Open this on the phone you'll use at work.");
-  swap(/(og:image" content="[^"]*)og\.jpg/, "$1icon-512.png");
-  swap(/\s*<meta property="og:image:width"[^>]*>\s*<meta property="og:image:height"[^>]*>/, "");
-  swap(/summary_large_image/, "summary");
-  fs.writeFileSync(path.join(dir, "staff.html"), page);
+  }
+  fs.writeFileSync(path.join(dir, name), page);
 }
 
+const TITLE = /(og:title" content=")[^"]*/;
+const ABOUT = /(og:description" content=")[^"]*/;
+/** Set-up and sign-in links go to staff, who don't need the sales pitch in the preview, or a place in Google. */
+const STAFF = [
+  [/content="index, follow"/, 'content="noindex"'],
+  [TITLE, "$1Clock in on your phone"],
+  [ABOUT, "$1Open this on the phone you'll use at work."],
+  [/(og:image" content="[^"]*)og\.jpg/, "$1icon-512.png"],
+  [/\s*<meta property="og:image:width"[^>]*>\s*<meta property="og:image:height"[^>]*>/, ""],
+  [/summary_large_image/, "summary"],
+];
+const FILM = [
+  [TITLE, "$1Clock-In Pro, the film (1:28)"],
+  [ABOUT, "$1It's five past eight. Has anyone opened up the shop?"],
+  [/(og:image" content="[^"]*)og\.jpg/, "$1film-og.jpg"],
+];
+
 try {
-  writeStaffPage(path.join(here, "dist/public"));
+  writePreview(path.join(here, "dist/public"), "staff.html", STAFF);
+  writePreview(path.join(here, "dist/public"), "film.html", FILM);
   await build({
     // The face check runs in its own thread, so it's a file of its own
     entryPoints: { index: "server/index.ts", "face-worker": "server/lib/face/worker.ts" },

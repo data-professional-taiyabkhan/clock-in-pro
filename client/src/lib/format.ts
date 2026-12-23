@@ -42,4 +42,3 @@ export const payHours = (minutes: number) => (Math.round((minutes / 60) * 100) /
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** "Ada", "Ada and Ben", "Ada, Ben and Cal" */
 export const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-export const pounds = (n: number) => `£${n.toFixed(2)}`;

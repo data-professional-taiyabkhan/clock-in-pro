@@ -5,7 +5,7 @@
  * row for a specific date overrides the contract for that date (or cancels it).
  */
 import type { AttendanceRecord, Shift, ShiftTemplate } from "@shared/schema";
-import { MAX_SHIFT_HOURS, wholeMinutes } from "@shared/attendance";
+import { MAX_SHIFT_HOURS, currentBreak, wholeMinutes, workedMinutes } from "@shared/attendance";
 import { dateRange, localDateKey, localWeekday, zonedTimeToUtc, DEFAULT_TZ } from "./time";
 
 export interface ResolvedShift {
@@ -32,6 +32,8 @@ export interface ShiftEvaluation {
   lateMinutes: number;
   leftEarlyMinutes: number;
   onShiftNow: boolean;
+  /** When the break they're on started, or null. They still count as on shift. */
+  onBreakSince: string | null;
   clockInAt: string | null;
   clockOutAt: string | null;
   workedMinutes: number;
@@ -103,17 +105,15 @@ export function evaluateShift(shift: ResolvedShift | null, records: AttendanceRe
   const sorted = [...records].sort((a, b) => at(a.clockInTime) - at(b.clockInTime));
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
-  const workedMinutes = sorted.reduce((sum, r) => {
-    const end = r.clockOutTime ? at(r.clockOutTime) : Math.min(now.getTime(), at(r.clockInTime) + longest);
-    return sum + Math.max(0, wholeMinutes(end) - wholeMinutes(at(r.clockInTime)));
-  }, 0);
+  const onShiftNow = !!last && !last.clockOutTime && now.getTime() - at(last.clockInTime) < longest;
   const base = {
     lateMinutes: 0,
     leftEarlyMinutes: 0,
-    onShiftNow: !!last && !last.clockOutTime && now.getTime() - at(last.clockInTime) < longest,
+    onShiftNow,
+    onBreakSince: (onShiftNow && currentBreak(last)?.from) || null,
     clockInAt: first ? new Date(first.clockInTime).toISOString() : null,
     clockOutAt: last?.clockOutTime ? new Date(last.clockOutTime).toISOString() : null,
-    workedMinutes,
+    workedMinutes: sorted.reduce((sum, r) => sum + workedMinutes(r, now.getTime()), 0),
   };
 
   if (!shift || shift.status === "cancelled") return sorted.length ? { ...base, status: "unscheduled" } : null;

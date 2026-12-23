@@ -77,6 +77,7 @@ function outcome(cell: Cell | null | undefined, date: string, today: string): { 
   const e = cell?.evaluation;
   if (!e) return null;
   if (e.status === "no_show") return { text: date < today ? "Didn't come in" : "Not here", tone: "bad" };
+  if (e.onBreakSince) return { text: `On a break since ${hhmm(e.onBreakSince)}`, tone: "quiet" };
   if (e.lateMinutes > 0) return { text: `${howLong(e.lateMinutes)} late`, tone: "late" };
   if (e.onShiftNow) return { text: `In since ${hhmm(e.clockInAt!)}`, tone: "good" };
   if (e.status === "unscheduled") return { text: `Worked ${howLong(e.workedMinutes)}`, tone: "quiet" };
